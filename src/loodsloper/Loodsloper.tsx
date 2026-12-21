@@ -197,6 +197,13 @@ export default function Loodsloper() {
           {!move && (
             <div className="walk-photo" style={box}>
               <svg aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none" className="walk-outline">
+                {/* every doorway blinks now and then, so people see where they can go */}
+                {zones.map(
+                  (z, i) =>
+                    i !== hover && (
+                      <polygon key={i} className="walk-blink" points={z.shape.map((p) => p.join(",")).join(" ")} vectorEffect="non-scaling-stroke" />
+                    ),
+                )}
                 {zones[hover] && <polygon points={zones[hover].shape.map((p) => p.join(",")).join(" ")} vectorEffect="non-scaling-stroke" />}
               </svg>
               {zones.map((z, i) => (

@@ -117,6 +117,25 @@ a {
 .walk-art:focus-visible svg,
 .walk-art.lit svg {
   opacity: 1;
+  animation: none;
+}
+/* what can be tapped blinks now and then: a quick fade in and out, all at the same moment */
+.walk-outline .walk-blink,
+.walk-art svg {
+  animation: walk-blink 4s 1.2s infinite;
+}
+.walk-outline .walk-blink {
+  opacity: 0;
+}
+@keyframes walk-blink {
+  0%,
+  22%,
+  100% {
+    opacity: 0;
+  }
+  9% {
+    opacity: 1;
+  }
 }
 .walk-hint {
   position: absolute;

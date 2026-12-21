@@ -1,4 +1,4 @@
-// Opens the painting table on a photo (?photo=) or on a Loodsloper view (?room=, admins). Without either you choose a photo first.
+// Opens the painting table on a photo (?photo=) or on a Loodsloper view (?room=). Without either you choose a photo first.
 import { Suspense, useEffect, useState } from "react";
 import { photoSrc } from "../../shared/show";
 import { api } from "../api";
@@ -16,7 +16,7 @@ interface Table {
 }
 
 export default function Paint() {
-  const { t, isAdmin, photos, state, refresh, attempt } = useAdmin(),
+  const { t, photos, state, refresh, attempt } = useAdmin(),
     { query } = usePlace(),
     photo = query.get("photo"),
     room = query.get("room") ?? "";
@@ -31,7 +31,7 @@ export default function Paint() {
       const p = photos.find((x) => x.id === photo);
       if (p) void measure(photoSrc(p, "l")).then((size) => setTable({ src: photoSrc(p, "l"), ...size, title: p.title }));
       else if (state === "no-dropbox") go("/admin/photos", null, true);
-    } else if (VIEWS[room] && isAdmin)
+    } else if (VIEWS[room])
       void attempt(async () => {
         const src = (await api.rooms()).painted[room]?.src ?? `/rooms/${room}.webp`;
         setTable({ src, ...(await measure(src)), title: roomName(room, t), room });

@@ -148,7 +148,6 @@ test("a user paints and makes galleries, and nothing more", async () => {
     ["del", "/api/users/x"],
     ["post", "/api/users/x/password", {}],
     ["post", "/api/me/password", {}],
-    ["put", "/api/rooms/begin-main", {}],
     ["get", "/api/dropbox/connect"],
     ["del", "/api/dropbox"],
   ];
@@ -231,7 +230,11 @@ test("Loodsloper: painted rooms and places that open a gallery", async () => {
     s.openings.map((o) => [o.room, o.b, o.gallery, o.name]),
     [["begin-main", [0.1, 0.2, 0.3, 0.4], "gallery-main", "Newer"]],
   );
-  // users place galleries too; visitors cannot
+  // users change the picture too, but only to a photo that exists; visitors cannot
+  assert.equal((await guest.put("/api/rooms/begin-main", { photo: sea.id })).status, 401);
+  assert.equal((await user.put("/api/rooms/begin-main", { photo: "gone" })).status, 404);
+  assert.equal((await user.put("/api/rooms/begin-main", { photo: sea.id })).status, 200);
+  // and they place galleries
   for (const [m, path, b] of [
     ["get", "/api/rooms"],
     ["put", "/api/rooms/entrance-main/openings", { openings: [] }],

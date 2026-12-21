@@ -98,6 +98,5 @@ For Dropbox on your own computer, add `http://localhost:5180/api/dropbox/callbac
 | Make, change and delete galleries | yes | yes |
 | Paint, saved as a new photo | yes | yes |
 | Upload, rename and delete photos, make and delete folders | yes | no |
-| Place galleries in Loodsloper rooms | yes | yes |
-| Paint the rooms visitors walk through | yes | no |
+| Change Loodsloper rooms: place galleries, paint them, choose the painted or original version | yes | yes |
 | Accounts, passwords and Dropbox | yes | no |

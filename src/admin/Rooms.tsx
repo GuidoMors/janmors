@@ -10,7 +10,7 @@ import { roomName } from "./roomNames";
 const KEYS = Object.keys(VIEWS);
 
 export default function Rooms() {
-  const { t, isAdmin, attempt } = useAdmin();
+  const { t, attempt } = useAdmin();
   const [painted, setPainted] = useState<Record<string, Painted>>({}),
     [openings, setOpenings] = useState<Opening[]>([]),
     [galleries, setGalleries] = useState<Gallery[]>([]);
@@ -57,9 +57,7 @@ export default function Rooms() {
       </header>
       <p>
         {t(
-          isAdmin
-            ? "Paint on a room and visitors walk through your version. The original photo always stays. Under Galleries you choose which places in a room open a gallery."
-            : "Choose which places in a room open a gallery. Only admins can paint on a room.",
+          "Paint on a room and visitors walk through your version. The original photo always stays. Under Galleries you choose which places in a room open a gallery.",
         )}
       </p>
       {ready && (
@@ -108,17 +106,15 @@ export default function Rooms() {
                   </div>
                   <strong>{roomName(k, t)}</strong>
                   <div className="row">
-                    {isAdmin && (
-                      <Link to={`/admin/paint?room=${k}`} className="b blue">
-                        {t(painted[k] ? "Keep painting" : "Paint on it")}
-                      </Link>
-                    )}
-                    <button className={isAdmin ? "b line" : "b blue"} onClick={() => start(k)}>
+                    <Link to={`/admin/paint?room=${k}`} className="b blue">
+                      {t(painted[k] ? "Keep painting" : "Paint on it")}
+                    </Link>
+                    <button className="b line" onClick={() => start(k)}>
                       {t("Galleries")}
                       {of(k).length ? ` (${of(k).length})` : ""}
                     </button>
                   </div>
-                  {isAdmin && painted[k] && (
+                  {painted[k] && (
                     <div role="group" aria-label={t("Which version visitors see")} className="switch">
                       <button aria-pressed={painted[k].show} onClick={() => version(k, true)}>
                         {t("Painted version")}

@@ -272,15 +272,16 @@ app.delete("/api/galleries/:id", async (c) => {
   return c.json({});
 });
 
-// ---------------------------------------------------------------- Loodsloper rooms: everyone who is logged in places galleries, admins choose the painted version
+// ---------------------------------------------------------------- Loodsloper rooms: everyone who is logged in may change them; the original photo always stays
 app.get("/api/rooms", async (c) => {
   someone(c);
   return c.json(await galleries.rooms(c.env));
 });
 app.put("/api/rooms/:key", async (c) => {
-  admin(c);
+  someone(c);
   const b = await body(c),
     key = galleries.roomKey(c.req.param("key"));
+  if (typeof b.photo === "string" && !(await photos.byId(c.env, [b.photo])).size) throw new Problem(404, "That photo is no longer there.");
   if (typeof b.photo === "string") await c.env.DB.prepare("INSERT OR REPLACE INTO rooms VALUES (?1, ?2, 1)").bind(key, b.photo).run();
   else
     await c.env.DB.prepare("UPDATE rooms SET show = ?2 WHERE key = ?1")

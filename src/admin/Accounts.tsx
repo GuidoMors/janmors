@@ -154,11 +154,11 @@ export default function Accounts() {
           <div role="group" aria-label={t("Kind of account")} className="cards">
             <button type="button" aria-pressed={form.role === "user"} onClick={() => setForm({ ...form, role: "user" })}>
               <strong>{t("User")}</strong>
-              {t("Makes and edits galleries with photos that are already there, and paints.")}
+              {t("Makes galleries with photos that are already there, places them in Loodsloper, and paints.")}
             </button>
             <button type="button" aria-pressed={form.role === "admin"} onClick={() => setForm({ ...form, role: "admin" })}>
               <strong>{t("Admin")}</strong>
-              {t("Can do everything, including Dropbox, Loodsloper and accounts.")}
+              {t("Can do everything, including Dropbox, painting rooms and accounts.")}
             </button>
           </div>
           <button className="b red">{t("Make account")}</button>

@@ -117,7 +117,7 @@ function Login({ t, onUser }: { t: T; onUser: (u: User) => void }) {
 const PAGES = [
   { path: "/admin/photos", name: "Photos", page: Photos },
   { path: "/admin/galleries", name: "Galleries", page: Galleries },
-  { path: "/admin/loodsloper", name: "Loodsloper", page: Rooms, admin: true },
+  { path: "/admin/loodsloper", name: "Loodsloper", page: Rooms },
   { path: "/admin/paint", name: "Paint studio", page: Paint },
   { path: "/admin/accounts", name: "Accounts", page: Accounts, admin: true },
   { path: "/admin/settings", name: "Settings", page: Settings },

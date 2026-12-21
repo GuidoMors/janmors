@@ -26,9 +26,16 @@ export default function BoxDrawer({ src, ar, marks, galleries, title, help, onCh
       f = (v: number) => Math.max(0, Math.min(1, v));
     return [f((e.clientX - r.left) / r.width), f((e.clientY - r.top) / r.height)];
   };
-  const up = () => {
+  const between = (e: PointerEvent): Box => {
+    const a = start.current!,
+      q = at(e);
+    return [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.abs(a[0] - q[0]), Math.abs(a[1] - q[1])];
+  };
+  const up = (e: PointerEvent) => {
+    if (!start.current) return;
+    const box = between(e); // not from the state: that can be a moment behind
     start.current = null;
-    if (box && box[2] > 0.04 && box[3] > 0.04 && galleries.length) onChange([...marks, { b: box, to: galleries[0].id }]);
+    if (box[2] > 0.04 && box[3] > 0.04 && galleries.length) onChange([...marks, { b: box, to: galleries[0].id }]);
     setBox(null);
   };
   const place = (b: Box) => ({ left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
@@ -43,10 +50,7 @@ export default function BoxDrawer({ src, ar, marks, galleries, title, help, onCh
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
-          const a = start.current;
-          if (!a) return;
-          const q = at(e);
-          setBox([Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.abs(a[0] - q[0]), Math.abs(a[1] - q[1])]);
+          if (start.current) setBox(between(e));
         }}
         onPointerUp={up}
         onPointerCancel={() => {

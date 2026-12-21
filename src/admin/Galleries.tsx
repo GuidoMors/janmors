@@ -26,6 +26,9 @@ const GROUNDS: Record<string, string> = {
   piano: "By the piano",
 };
 
+/** crypto.randomUUID does not exist on plain http and on older iPads */
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 export default function Galleries() {
   const { t, isAdmin, photos, state, attempt, refresh } = useAdmin(),
     { query } = usePlace();
@@ -77,7 +80,7 @@ export default function Galleries() {
     setAsk(false);
   };
   const make = () => {
-    const n: Gallery = { id: crypto.randomUUID(), name: t("New gallery"), look: "line", bg: "drawn", works: [], version: 0 };
+    const n: Gallery = { id: newId(), name: t("New gallery"), look: "line", bg: "drawn", works: [], version: 0 };
     setDrafts((d) => ({ ...d, [n.id]: n }));
     choose(n.id);
     setPick("works");

@@ -10,7 +10,7 @@ import { roomName } from "./roomNames";
 const KEYS = Object.keys(VIEWS);
 
 export default function Rooms() {
-  const { t, attempt } = useAdmin();
+  const { t, isAdmin, attempt } = useAdmin();
   const [painted, setPainted] = useState<Record<string, Painted>>({}),
     [openings, setOpenings] = useState<Opening[]>([]),
     [galleries, setGalleries] = useState<Gallery[]>([]);
@@ -25,16 +25,19 @@ export default function Rooms() {
     setOpenings(r.openings);
     setGalleries(g.galleries);
     setReady(true);
+    return r.openings;
   };
   useEffect(() => {
     void attempt(load);
   }, []);
 
   const of = (key: string) => openings.filter((o) => o.room === key);
-  const start = (key: string) => {
-    setOpen(key);
-    setMarks(of(key).map((o) => ({ b: o.b, to: o.gallery })));
-  };
+  // reads the room again first, so places that someone else just made are not lost
+  const start = (key: string) =>
+    void attempt(async () => {
+      setMarks((await load()).filter((o) => o.room === key).map((o) => ({ b: o.b, to: o.gallery })));
+      setOpen(key);
+    });
   const version = (key: string, show: boolean) =>
     void attempt(async () => {
       await api.showRoom(key, show);
@@ -54,7 +57,9 @@ export default function Rooms() {
       </header>
       <p>
         {t(
-          "Paint on a room and visitors walk through your version. The original photo always stays. Under Galleries you choose which places in a room open a gallery.",
+          isAdmin
+            ? "Paint on a room and visitors walk through your version. The original photo always stays. Under Galleries you choose which places in a room open a gallery."
+            : "Choose which places in a room open a gallery. Only admins can paint on a room.",
         )}
       </p>
       {ready && (
@@ -103,15 +108,17 @@ export default function Rooms() {
                   </div>
                   <strong>{roomName(k, t)}</strong>
                   <div className="row">
-                    <Link to={`/admin/paint?room=${k}`} className="b blue">
-                      {t(painted[k] ? "Keep painting" : "Paint on it")}
-                    </Link>
-                    <button className="b line" onClick={() => start(k)}>
+                    {isAdmin && (
+                      <Link to={`/admin/paint?room=${k}`} className="b blue">
+                        {t(painted[k] ? "Keep painting" : "Paint on it")}
+                      </Link>
+                    )}
+                    <button className={isAdmin ? "b line" : "b blue"} onClick={() => start(k)}>
                       {t("Galleries")}
                       {of(k).length ? ` (${of(k).length})` : ""}
                     </button>
                   </div>
-                  {painted[k] && (
+                  {isAdmin && painted[k] && (
                     <div role="group" aria-label={t("Which version visitors see")} className="switch">
                       <button aria-pressed={painted[k].show} onClick={() => version(k, true)}>
                         {t("Painted version")}

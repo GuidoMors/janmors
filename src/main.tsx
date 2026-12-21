@@ -19,6 +19,9 @@ function App() {
   return <Loodsloper />;
 }
 
+// passwords must not travel over plain http; only this computer and addresses in numbers may, for testing
+if (location.protocol === "http:" && !/^(localhost|[\d.]+)$/.test(location.hostname)) location.replace(location.href.replace("http:", "https:"));
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

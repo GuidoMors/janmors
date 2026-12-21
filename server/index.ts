@@ -272,9 +272,9 @@ app.delete("/api/galleries/:id", async (c) => {
   return c.json({});
 });
 
-// ---------------------------------------------------------------- Loodsloper rooms (admins)
+// ---------------------------------------------------------------- Loodsloper rooms: everyone who is logged in places galleries, admins choose the painted version
 app.get("/api/rooms", async (c) => {
-  admin(c);
+  someone(c);
   return c.json(await galleries.rooms(c.env));
 });
 app.put("/api/rooms/:key", async (c) => {
@@ -289,7 +289,7 @@ app.put("/api/rooms/:key", async (c) => {
   return c.json({});
 });
 app.put("/api/rooms/:key/openings", async (c) => {
-  admin(c);
+  someone(c);
   await galleries.setOpenings(c.env, c.req.param("key"), (await body(c)).openings);
   return c.json({});
 });

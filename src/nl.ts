@@ -172,6 +172,8 @@ export const nl: Record<string, string> = {
   "Only changed rooms": "Alleen aangepaste kamers",
   "Paint on a room and visitors walk through your version. The original photo always stays. Under Galleries you choose which places in a room open a gallery.":
     "Beschilder een kamer en bezoekers lopen door jouw versie. De originele foto blijft altijd bestaan. Bij Galerijen kies je welke plekken in een kamer een galerij openen.",
+  "Choose which places in a room open a gallery. Only admins can paint on a room.":
+    "Kies welke plekken in een kamer een galerij openen. Alleen admins kunnen een kamer beschilderen.",
   "Drag a box around something in the room, then choose which gallery opens there.": "Sleep een kader om iets in de kamer en kies welke galerij daar opengaat.",
   "Which version visitors see": "Welke versie bezoekers zien",
   "Painted version": "Beschilderd",
@@ -246,8 +248,9 @@ export const nl: Record<string, string> = {
   Name: "Naam",
   "First password": "Eerste wachtwoord",
   "Kind of account": "Soort account",
-  "Makes and edits galleries with photos that are already there, and paints.": "Maakt en bewerkt galerijen met foto's die er al zijn, en schildert.",
-  "Can do everything, including Dropbox, Loodsloper and accounts.": "Kan alles, ook Dropbox, Loodsloper en accounts.",
+  "Makes galleries with photos that are already there, places them in Loodsloper, and paints.":
+    "Maakt galerijen met foto's die er al zijn, plaatst ze in Loodsloper en schildert.",
+  "Can do everything, including Dropbox, painting rooms and accounts.": "Kan alles, ook Dropbox, kamers beschilderen en accounts.",
   "Make account": "Account maken",
   "Settings for {name}": "Instellingen van {name}",
   Language: "Taal",

@@ -148,9 +148,7 @@ test("a user paints and makes galleries, and nothing more", async () => {
     ["del", "/api/users/x"],
     ["post", "/api/users/x/password", {}],
     ["post", "/api/me/password", {}],
-    ["get", "/api/rooms"],
     ["put", "/api/rooms/begin-main", {}],
-    ["put", "/api/rooms/begin-main/openings", {}],
     ["get", "/api/dropbox/connect"],
     ["del", "/api/dropbox"],
   ];
@@ -233,6 +231,18 @@ test("Loodsloper: painted rooms and places that open a gallery", async () => {
     s.openings.map((o) => [o.room, o.b, o.gallery, o.name]),
     [["begin-main", [0.1, 0.2, 0.3, 0.4], "gallery-main", "Newer"]],
   );
+  // users place galleries too; visitors cannot
+  for (const [m, path, b] of [
+    ["get", "/api/rooms"],
+    ["put", "/api/rooms/entrance-main/openings", { openings: [] }],
+  ])
+    assert.equal((await guest[m](path, b)).status, 401, path);
+  assert.equal((await user.put("/api/rooms/entrance-main/openings", { openings: [{ b: [0.5, 0.5, 0.2, 0.2], gallery: "gallery-deep" }] })).status, 200);
+  assert.deepEqual((await user.get("/api/rooms")).data.openings.map((o) => [o.room, o.gallery]).sort(), [
+    ["begin-main", "gallery-main"],
+    ["entrance-main", "gallery-deep"],
+  ]);
+  assert.equal((await user.put("/api/rooms/entrance-main/openings", { openings: [] })).status, 200);
   await admin.put("/api/rooms/begin-main", { show: false });
   assert.deepEqual((await guest.get("/api/site")).data.painted, {});
   assert.equal((await admin.get("/api/rooms")).data.painted["begin-main"].show, false);

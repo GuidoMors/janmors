@@ -104,7 +104,7 @@ export default function ShowView({ stack, load, t, lang, onLang, onEnter, onBack
     onEnter(to);
   };
   const top = slots.at(-1),
-    current = slots.findLast((s) => s.move !== "out");
+    current = slots.filter((s) => s.move !== "out").at(-1);
   // the look gets the keyboard, so the arrow keys work at once
   useEffect(() => {
     const el = root.current!;

@@ -711,6 +711,11 @@ input[type="file"] {
 .chosen {
   flex: 1 0 250px;
   max-width: 300px;
+  /* stays in view while scrolling through the photos */
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
 }
 .chosen img {
   width: 100%;
@@ -733,9 +738,12 @@ input[type="file"] {
     max-width: none;
     flex-basis: 100%;
   }
-  /* on a phone the chosen photo stays in view at the bottom */
+}
+/* where it does not fit beside the photos (a phone, an iPad), the chosen photo stays in view at the bottom */
+@media (max-width: 1141px) {
   .admin .chosen {
     position: fixed;
+    top: auto;
     left: 0;
     right: 0;
     bottom: 0;
@@ -764,6 +772,17 @@ input[type="file"] {
     background: #fff;
     font-size: 24px;
     line-height: 1;
+  }
+}
+@media (min-width: 821px) and (max-width: 1141px) {
+  .admin .chosen {
+    left: auto;
+    right: 20px;
+    bottom: 20px;
+    width: 340px;
+    max-height: calc(100dvh - 40px);
+    border-radius: 16px;
+    box-shadow: 0 4px 24px rgb(20 24 26 / 0.3);
   }
 }
 

@@ -65,7 +65,7 @@ export const api = {
   myPassword: (current: string, next: string) => send("POST", "/me/password", { current, next }),
 
   photos: () => send<{ photos: Photo[]; folders: Folder[] }>("GET", "/photos"),
-  sync: () => send<{ more: boolean }>("POST", "/photos/sync"),
+  sync: () => send<{ more: boolean; changed: boolean }>("POST", "/photos/sync"),
   upload: (folder: string, name: string, file: Blob) => send<{ photo: Photo }>("POST", `/photos?folder=${q(folder)}&name=${q(name)}`, file),
   savePainting: (title: string, picture: Blob) => send<{ photo: Photo }>("POST", `/paintings?title=${q(title)}`, picture),
   renamePhoto: (id: string, title: string) => send("PATCH", `/photos/${q(id)}`, { title }),

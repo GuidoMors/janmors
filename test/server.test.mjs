@@ -65,6 +65,7 @@ test("connecting Dropbox and reading the photos", async () => {
   assert.equal((await admin.get(`/api/dropbox/callback?code=good&state=${q.get("state")}`)).location, "/admin/photos");
   assert.deepEqual((({ connected, account }) => ({ connected, account }))((await admin.get("/api/dropbox")).data), { connected: true, account: "Test Box" });
   await syncAll();
+  assert.equal((await admin.post("/api/photos/sync")).data.changed, false, "nothing new, so the list need not be read again");
   const { photos, folders } = (await user.get("/api/photos")).data;
   assert.equal(photos.length, 63);
   assert.deepEqual(

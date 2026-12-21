@@ -23,8 +23,11 @@ const save = (env: Env, files: dropbox.FileEntry[]) =>
     width = CASE WHEN rev = excluded.rev THEN width END, height = CASE WHEN rev = excluded.rev THEN height END, rev = excluded.rev`,
   ).bind(JSON.stringify(files.map(row)));
 
-/** Reads the changes since last time and measures new photos. Call again while `more` is true. */
-export async function sync(env: Env): Promise<{ more: boolean }> {
+/**
+ * Reads the changes since last time and measures new photos. Call again while `more` is true.
+ * D1 counts every row it looks at (5 million a day are free), so nothing here may go through the whole list each time.
+ */
+export async function sync(env: Env): Promise<{ more: boolean; changed: boolean }> {
   const state = await env.DB.prepare("SELECT cursor FROM dropbox WHERE id = 1").first<{ cursor: string | null }>();
   if (!state) throw new Problem(503, "Dropbox is not connected yet.");
   type Page = { entries: Entry[]; cursor: string; has_more: boolean };
@@ -35,7 +38,7 @@ export async function sync(env: Env): Promise<{ more: boolean }> {
     } catch (e) {
       if (!(e instanceof Problem) || e.message !== "reset") throw e;
       await env.DB.prepare("UPDATE dropbox SET cursor = NULL").run();
-      return { more: true };
+      return { more: true, changed: false };
     }
   } else page = await dropbox.call<Page>(env, "files/list_folder", { path: "", recursive: true, include_deleted: false, limit: 1000 });
 
@@ -53,11 +56,11 @@ export async function sync(env: Env): Promise<{ more: boolean }> {
   );
   // after saving, so a moved photo keeps its title: by then its row has the new path
   if (gone.length) work.push(forget(env, "photos", gone), forget(env, "folders", gone));
-  if (!page.has_more) work.push(env.DB.prepare("DELETE FROM photos WHERE path_lower LIKE '?%'"));
+  if (!page.has_more) work.push(env.DB.prepare("DELETE FROM photos WHERE path_lower >= '?' AND path_lower < '@'"));
   work.push(env.DB.prepare("UPDATE dropbox SET cursor = ?1").bind(page.cursor));
   await env.DB.batch(work);
-  const more = await measure(env);
-  return { more: page.has_more || more };
+  const measured = await measure(env);
+  return { more: page.has_more || measured.more, changed: page.entries.length > 0 || measured.any };
 }
 const forget = (env: Env, table: "photos" | "folders", paths: string[]) =>
   env.DB.prepare(
@@ -70,7 +73,7 @@ async function measure(env: Env) {
     id: string;
     rev: string;
   }>();
-  if (!results.length) return false;
+  if (!results.length) return { any: false, more: false };
   const todo = results.slice(0, 50),
     found: { id: string; rev: string; w: number; h: number }[] = [];
   await Promise.all(
@@ -95,7 +98,7 @@ async function measure(env: Env) {
   )
     .bind(JSON.stringify(found))
     .run();
-  return results.length > 50;
+  return { any: true, more: results.length > 50 };
 }
 export function jpegSize(base64: string): [number, number] | null {
   const s = atob(base64),
@@ -109,7 +112,7 @@ export function jpegSize(base64: string): [number, number] | null {
   return null;
 }
 
-const SHOWN = "SELECT id, folder, COALESCE(title, name) AS title, title IS NULL AS plain, rev, width, height FROM photos WHERE width > 0";
+const SHOWN = "SELECT id, folder, COALESCE(title, name) AS title, title IS NULL AS plain, rev, width, height, modified FROM photos WHERE width > 0";
 const clean = (p: Photo & { plain: number }): Photo => ({
   id: p.id,
   folder: p.folder,
@@ -119,11 +122,13 @@ const clean = (p: Photo & { plain: number }): Photo => ({
   height: p.height,
 });
 export async function list(env: Env) {
-  const [photos, folders] = await env.DB.batch<any>([
-    env.DB.prepare(`${SHOWN} ORDER BY modified DESC`),
-    env.DB.prepare("SELECT path_lower AS id, path FROM folders ORDER BY path_lower"),
-  ]);
-  return { photos: (photos.results as (Photo & { plain: number })[]).map(clean), folders: folders.results as { id: string; path: string }[] };
+  const [photos, folders] = await env.DB.batch<any>([env.DB.prepare(SHOWN), env.DB.prepare("SELECT path_lower AS id, path FROM folders ORDER BY path_lower")]);
+  return {
+    photos: (photos.results as (Photo & { plain: number; modified: string })[])
+      .sort((a, b) => (a.modified < b.modified ? 1 : a.modified > b.modified ? -1 : 0))
+      .map(clean),
+    folders: folders.results as { id: string; path: string }[],
+  };
 }
 export async function byId(env: Env, ids: string[]) {
   const { results } = await env.DB.prepare(`${SHOWN} AND id IN (SELECT value FROM json_each(?1))`)

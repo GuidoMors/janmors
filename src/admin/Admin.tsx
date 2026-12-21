@@ -158,10 +158,16 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
         setList(await api.photos());
         if (!(await api.dropbox()).connected) return setState("no-dropbox");
         setState("ready");
-        while (sync) {
-          const { more } = await api.sync();
-          setList(await api.photos());
-          if (!more) break;
+        // the list is long, so it is only read again now and then while many photos come in, and at the end
+        let changed = false;
+        for (let round = 1; sync; round++) {
+          const r = await api.sync();
+          changed ||= r.changed;
+          if (changed && (!r.more || [1, 5, 25, 100].includes(round))) {
+            setList(await api.photos());
+            changed = false;
+          }
+          if (!r.more) break;
         }
       });
     },

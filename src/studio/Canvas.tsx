@@ -1,0 +1,1875 @@
+// The painting table: layers, twelve brush strokes, colours, zoom with two fingers.
+import { Component, Fragment } from "react";
+import type { T } from "../i18n";
+
+export interface StudioProps {
+  src: string;
+  width: number;
+  height: number;
+  title: string;
+  room: boolean;
+  t: T;
+  onSave: (picture: Blob, how: "room" | "new") => Promise<void>;
+  onLeave: () => void;
+}
+
+export default class Canvas extends Component<StudioProps, any> {
+  [key: string]: any;
+  constructor(p: StudioProps) {
+    super(p);
+    const q = Math.min(1, 2048 / Math.max(p.width, p.height));
+    this.W = Math.round(p.width * q);
+    this.H = Math.round(p.height * q);
+    this.unit = Math.max(this.W, this.H) / 1024;
+    this.B = [
+      "Round",
+      "Soft air",
+      "Flat bristle",
+      "Dry brush",
+      "Ink pen",
+      "Chisel marker",
+      "Crayon",
+      "Charcoal",
+      "Spray can",
+      "Watercolour",
+      "Palette knife",
+      "Splatter",
+    ];
+    const hsv = (x) => {
+      const c = [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16) / 255),
+        M = Math.max(...c),
+        d = M - Math.min(...c);
+      let h = 0;
+      if (d) {
+        const i = c.indexOf(M);
+        h = (((c[(i + 1) % 3] - c[(i + 2) % 3]) / d + i * 2) * 60 + 360) % 360;
+      }
+      return { h: Math.round(h), s: M ? d / M : 0, v: M };
+    };
+    const wells = [
+      "#ffcd00",
+      "#f07814",
+      "#e8432e",
+      "#d6285a",
+      "",
+      "",
+      "",
+      "#1496a0",
+      "#c9d94a",
+      "#f2a3b8",
+      "#efe3c0",
+      "#7b4a2a",
+      "#000000",
+      "#4a4a4a",
+      "#8a8a8a",
+      "#c8c8c8",
+      "#ffffff",
+      "",
+      "",
+      "#2f7a3a",
+      "#155a7a",
+      "#1e96c8",
+      "#8ed3ea",
+      "#4d2a63",
+    ].map((x) => (x ? hsv(x) : null));
+    this.state = {
+      panel: "",
+      brush: 2,
+      size: 48,
+      opacity: 90,
+      erase: false,
+      h: 221,
+      s: 0.82,
+      v: 0.63,
+      prev: { h: 221, s: 0.38, v: 0.69, a: 70 },
+      wells,
+      active: 1,
+      note: "",
+      busy: false,
+      pen: false,
+      pct: 100,
+      tick: 0,
+      L: [
+        { id: 0, name: this.props.t("Photo"), lock: true, eye: true, photo: true },
+        { id: 1, name: this.props.t("Layer {n}", { n: 1 }), lock: false, eye: true },
+      ],
+    };
+    this.C = {};
+    this.nid = 2;
+    this.und = [];
+    this.red = [];
+    this.ptr = new Map();
+    this.view = { s: 1, x: 0, y: 0 };
+    this.hairs = Array.from({ length: 40 }, () => ({ o: Math.random() * 2 - 1, w: 0.5 + Math.random(), a: 0.3 + Math.random() * 0.7, f: Math.random() * 9 }));
+    this.setRoot = (el) => {
+      this.el = el;
+    };
+    this.stop = (e) => e.stopPropagation();
+    this.down = (e) => this.onDown(e);
+    this.move = (e) => this.onMove(e);
+    this.up = (e) => this.onUp(e);
+    this.setSize = (e) => this.setState({ size: +e.target.value });
+    this.setOp = (e) => this.setState({ opacity: +e.target.value });
+    const cl = (v) => Math.max(0, Math.min(1, v)),
+      grab = (e) => {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch (x) {
+          /* synthetic pointer */
+        }
+      };
+    const sv = (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      this.setState({ s: cl((e.clientX - r.left) / r.width), v: 1 - cl((e.clientY - r.top) / r.height) });
+    };
+    const hue = (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      this.setState({ h: Math.round(((Math.atan2(r.top + r.height / 2 - e.clientY, e.clientX - r.left - r.width / 2) * 180) / Math.PI + 360) % 360) });
+    };
+    this.svDown = (e) => {
+      grab(e);
+      sv(e);
+    };
+    this.svMove = (e) => {
+      if (e.buttons) sv(e);
+    };
+    this.hueDown = (e) => {
+      grab(e);
+      hue(e);
+    };
+    this.hueMove = (e) => {
+      if (e.buttons) hue(e);
+    };
+    const arrow = (e) => {
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+      if (d) e.preventDefault();
+      return d;
+    };
+    this.hueKey = (e) => {
+      const d = arrow(e);
+      if (d) this.setState({ h: (this.state.h + (d[0] + d[1]) * 4 + 360) % 360 });
+    };
+    this.svKey = (e) => {
+      const d = arrow(e);
+      if (d) this.setState({ s: cl(this.state.s + d[0] * 0.04), v: cl(this.state.v + d[1] * 0.04) });
+    };
+    this.usePrev = () => {
+      const q = this.state.prev,
+        z = this.state;
+      this.setState({ h: q.h, s: q.s, v: q.v, opacity: q.a, prev: { h: z.h, s: z.s, v: z.v, a: z.opacity } });
+    };
+    const open = (n) => () => this.setState({ panel: this.state.panel === n ? "" : n, note: "" });
+    this.oColor = () => {
+      const z = this.state;
+      this.setState({ prev: z.panel === "color" ? z.prev : { h: z.h, s: z.s, v: z.v, a: z.opacity } });
+      open("color")();
+    };
+    this.oStroke = open("stroke");
+    this.oLayers = open("layers");
+    this.oGear = open("gear");
+    this.oShare = open("share");
+    this.tBrush = () => this.setState({ erase: false, panel: "" });
+    this.tErase = () => this.setState({ erase: true, panel: "" });
+    this.undo = () => this.step(this.und, this.red);
+    this.redo = () => this.step(this.red, this.und);
+    this.insert = (name, c) => {
+      if (this.state.L.length >= 12) return this.say("That is the most layers this picture can have.");
+      this.dirtied = true;
+      const id = this.nid++;
+      this.C[id] = c;
+      const L = [...this.state.L],
+        i = L.findIndex((l) => l.id === this.state.active);
+      L.splice(i + 1, 0, { id, name: name || this.props.t("Layer {n}", { n: id }), lock: false, eye: true });
+      this.setState({ L, active: id });
+    };
+    this.addLayer = () => this.insert("", this.mk());
+    this.addPhoto = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const m = new Image(),
+        u = URL.createObjectURL(f);
+      m.onload = () => {
+        const c = this.mk(),
+          k = Math.min(this.W / m.naturalWidth, this.H / m.naturalHeight) * 0.7,
+          w = m.naturalWidth * k,
+          h = m.naturalHeight * k;
+        (c.getContext("2d") as any).drawImage(m, (this.W - w) / 2, (this.H - h) / 2, w, h);
+        URL.revokeObjectURL(u);
+        this.insert(this.props.t("Photo"), c);
+        this.setState({ panel: "layers" });
+      };
+      m.src = u;
+      e.target.value = "";
+    };
+    this.dropLayer = () => {
+      const l = this.cur();
+      if (l.lock) return this.say("Unlock this layer before deleting it.");
+      const L = this.state.L.filter((q) => q !== l);
+      this.setState({ L, active: L[L.length - 1].id });
+    };
+    this.shift = (d) => {
+      const L = [...this.state.L],
+        i = L.findIndex((l) => l.id === this.state.active),
+        j = i + d;
+      if (j < 1 || j >= L.length) return;
+      [L[i], L[j]] = [L[j], L[i]];
+      this.setState({ L });
+    };
+    this.raise = () => this.shift(1);
+    this.lower = () => this.shift(-1);
+    this.togglePen = () => this.setState({ pen: !this.state.pen });
+    this.fitNow = () => this.fit();
+    this.clearLayer = () => {
+      const l = this.cur();
+      if (l.lock) return this.say("This layer is locked.");
+      this.keep(l.id);
+      this.C[l.id] = this.mk();
+      this.paint();
+      this.say("Layer cleared. Undo brings it back.");
+    };
+    const send = (how) => async () => {
+      if (this.state.busy) return;
+      this.setState({ panel: "", busy: true });
+      this.say("Saving…", 60000);
+      try {
+        this.paint();
+        const blob = await new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", 0.92));
+        await this.props.onSave(blob, how);
+        this.dirtied = false;
+        this.say(how === "room" ? "Visitors now see this version. The original photo is kept." : "Saved as a new photo in Dropbox.");
+      } catch (e) {
+        this.say(e instanceof Error ? e.message : "Something went wrong. Try again.");
+      }
+      this.setState({ busy: false });
+    };
+    this.save = send("room");
+    this.saveNew = send("new");
+    this.leave = () => {
+      if (!this.dirtied || confirm(this.props.t("Your painting is not saved. Leave anyway?"))) this.props.onLeave();
+    };
+    this.guard = (e) => {
+      if (this.dirtied) e.preventDefault();
+    };
+  }
+  mk(w?, h?) {
+    const c = document.createElement("canvas");
+    c.width = w || this.W;
+    c.height = h || this.H;
+    return c;
+  }
+  cur() {
+    return this.state.L.find((l) => l.id === this.state.active) || this.state.L[0];
+  }
+  say(note, ms = 2800, vars?) {
+    clearTimeout(this.nt);
+    this.setState({ note: this.props.t(note, vars) });
+    this.nt = setTimeout(() => this.setState({ note: "" }), ms);
+  }
+  rgb() {
+    const { h, s, v } = this.state,
+      f = (n) => {
+        const k = (n + h / 60) % 6;
+        return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1))));
+      };
+    return [f(5), f(3), f(1)];
+  }
+  componentDidMount() {
+    this.cv = this.el.querySelector("[data-cv]");
+    this.g = this.cv.getContext("2d");
+    this.buf = this.mk();
+    this.tmp = this.mk();
+    this.cv.width = this.W;
+    this.cv.height = this.H;
+    this.C[1] = this.mk();
+    this.photo = new Image();
+    addEventListener("beforeunload", this.guard);
+    this.ro = new ResizeObserver(() => this.fit());
+    this.ro.observe(this.el);
+    this.fit();
+    const go = () => {
+      if (!this.el) return;
+      this.paint();
+      this.demos();
+    };
+    this.photo.onload = go;
+    this.photo.onerror = () => this.say("The photo could not be loaded. Reload the page.", 60000);
+    this.photo.src = this.props.src;
+    this.wheel = (e) => {
+      e.preventDefault();
+      const q = this.sp(e);
+      this.zoom(Math.exp(-e.deltaY * 0.0015), q[0], q[1]);
+    };
+    this.el.querySelector("[data-stage]").addEventListener("wheel", this.wheel, { passive: false });
+  }
+  componentWillUnmount() {
+    removeEventListener("beforeunload", this.guard);
+    this.ro.disconnect();
+    clearTimeout(this.nt);
+    cancelAnimationFrame(this.raf);
+  }
+  componentDidUpdate(p, s) {
+    if (s.L !== this.state.L || s.panel !== this.state.panel) {
+      this.paint();
+      this.demos();
+    }
+  }
+  fit() {
+    const w = this.el.clientWidth,
+      h = this.el.clientHeight,
+      bar = w < 760 ? 124 : 68;
+    this.base = Math.min((w - 24) / this.W, (h - 64 - bar - 24) / this.H);
+    const s = this.base;
+    this.view = { s, x: (w - this.W * s) / 2, y: 64 + (h - 64 - bar - this.H * s) / 2 };
+    this.place();
+  }
+  place() {
+    const v = this.view,
+      pct = Math.round((v.s / this.base) * 100);
+    this.cv.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.s})`;
+    if (pct !== this.state.pct) this.setState({ pct });
+  }
+  zoom(k, x, y) {
+    const v = this.view,
+      s = Math.max(this.base * 0.4, Math.min(this.base * 8, v.s * k));
+    v.x = x - ((x - v.x) * s) / v.s;
+    v.y = y - ((y - v.y) * s) / v.s;
+    v.s = s;
+    this.place();
+  }
+  sp(e) {
+    const r = this.el.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+  xy(e) {
+    const q = this.sp(e),
+      v = this.view;
+    return [(q[0] - v.x) / v.s, (q[1] - v.y) / v.s];
+  }
+  onDown(e) {
+    this.ptr.set(e.pointerId, this.sp(e));
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (x) {
+      /* synthetic pointer */
+    }
+    if (this.ptr.size === 2) {
+      this.live = null;
+      this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
+      this.paint();
+      this.pin = this.pinch();
+      return;
+    } // two fingers: move and zoom
+    if (this.ptr.size > 2) return;
+    if (this.state.panel) {
+      this.setState({ panel: "" });
+      return;
+    }
+    if (this.state.pen && e.pointerType === "touch") {
+      this.pan = this.sp(e);
+      return;
+    }
+    const l = this.cur();
+    if (l.lock) return this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name });
+    if (!l.eye) return this.say("“{name}” is hidden.", 2800, { name: l.name });
+    const q = this.xy(e);
+    this.live = { p: q, run: 0, b: this.state.brush, r: (this.state.size / 2) * this.unit, c: this.rgb(), pr: this.force(e) };
+    this.seg(this.buf.getContext("2d"), this.live, q, [q[0] + 0.1, q[1]]);
+    this.dirty();
+  }
+  force(e) {
+    return e.pointerType === "pen" && e.pressure ? 0.3 + e.pressure * 1.1 : 1;
+  }
+  pinch() {
+    const [a, b] = [...this.ptr.values()];
+    return [Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }
+  onMove(e) {
+    if (!this.ptr.has(e.pointerId)) return;
+    this.ptr.set(e.pointerId, this.sp(e));
+    if (this.ptr.size === 2 && this.pin) {
+      const n = this.pinch(),
+        o = this.pin;
+      this.view.x += n[1] - o[1];
+      this.view.y += n[2] - o[2];
+      this.zoom(n[0] / o[0], n[1], n[2]);
+      this.pin = n;
+      return;
+    }
+    if (this.pan) {
+      const q = this.sp(e);
+      this.view.x += q[0] - this.pan[0];
+      this.view.y += q[1] - this.pan[1];
+      this.pan = q;
+      this.place();
+      return;
+    }
+    if (!this.live) return;
+    const ev = e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
+    (ev.length ? ev : [e]).forEach((q) => {
+      const p = this.xy(q);
+      this.live.pr = this.force(q);
+      if (Math.hypot(p[0] - this.live.p[0], p[1] - this.live.p[1]) < 1) return;
+      this.seg(this.buf.getContext("2d"), this.live, this.live.p, p);
+      this.live.p = p;
+    });
+    this.dirty();
+  }
+  onUp(e) {
+    this.ptr.delete(e.pointerId);
+    this.pan = null;
+    if (this.ptr.size < 2) this.pin = null;
+    if (!this.live) return;
+    this.live = null;
+    const id = this.state.active;
+    this.keep(id);
+    this.blend(this.C[id].getContext("2d"));
+    this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
+    this.setState({ tick: this.state.tick + 1 });
+    this.paint();
+  }
+  keep(id) {
+    const c = this.mk();
+    c.getContext("2d")!.drawImage(this.C[id], 0, 0);
+    this.und.push([id, c]);
+    if (this.und.length > Math.max(5, Math.min(20, Math.floor(120e6 / (this.W * this.H * 4))))) this.und.shift();
+    this.dirtied = true;
+    this.red.length = 0;
+  }
+  step(a, b) {
+    const u = a.pop();
+    if (!u) return;
+    const l = this.state.L.find((q) => q.id === u[0]);
+    if (l) {
+      b.push([u[0], this.C[u[0]]]);
+      this.C[u[0]] = u[1];
+    }
+    this.forceUpdate();
+    this.paint();
+  }
+  blend(g) {
+    g.save();
+    g.globalAlpha = this.state.opacity / 100;
+    g.globalCompositeOperation = this.state.erase ? "destination-out" : "source-over";
+    g.drawImage(this.buf, 0, 0);
+    g.restore();
+  }
+  dirty() {
+    if (!this.raf)
+      this.raf = requestAnimationFrame(() => {
+        this.raf = 0;
+        this.paint();
+      });
+  }
+  // twelve brush strokes: each draws one short piece between two points
+  seg(g, st, a, b) {
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1],
+      d = Math.hypot(dx, dy) || 0.1,
+      r = Math.max(0.5, st.r * (st.pr || 1)),
+      [R, G, B] = st.c,
+      col = (x) => `rgba(${R},${G},${B},${x})`,
+      nx = -dy / d,
+      ny = dx / d,
+      rnd = Math.random;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    st.run += d;
+    const line = (w, x, o) => {
+      g.lineWidth = w;
+      g.strokeStyle = col(x);
+      g.beginPath();
+      g.moveTo(a[0] + nx * o, a[1] + ny * o);
+      g.lineTo(b[0] + nx * o, b[1] + ny * o);
+      g.stroke();
+    };
+    const dots = (every, fn) => {
+      st.left = (st.left || 0) + d;
+      while (st.left >= every) {
+        st.left -= every;
+        const t = 1 - st.left / d;
+        fn(a[0] + dx * t, a[1] + dy * t);
+      }
+      if (!st.any) fn(b[0], b[1]);
+      st.any = 1;
+    };
+    const hair = (gap) =>
+      this.hairs.forEach((h) => {
+        if (gap && Math.sin(st.run / 34 + h.f * 7) < gap - h.a * 0.5) return;
+        line(Math.max(0.8, (h.w * r) / 11), gap ? h.a : 0.55 + h.a * 0.45, h.o * r);
+      });
+    const quad = (px, py) => {
+      g.fillStyle = g.strokeStyle = col(1);
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(a[0] + px, a[1] + py);
+      g.lineTo(b[0] + px, b[1] + py);
+      g.lineTo(b[0] - px, b[1] - py);
+      g.lineTo(a[0] - px, a[1] - py);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    };
+    const glow = (x, y, q, stops) => {
+      const m = g.createRadialGradient(x, y, 0, x, y, q);
+      stops.forEach(([o, v]) => m.addColorStop(o, col(v)));
+      g.fillStyle = m;
+      g.beginPath();
+      g.arc(x, y, q, 0, 7);
+      g.fill();
+    };
+    // paper grain: the same spot of paper always takes or refuses pigment
+    const grain = (x, y, q, z, gate, ink) => {
+      for (let u = Math.floor((x - q) / z); u * z < x + q; u++)
+        for (let v = Math.floor((y - q) / z); v * z < y + q; v++) {
+          const k = Math.hypot(u * z - x, v * z - y) / q;
+          if (k > 1) continue;
+          const n = Math.sin(u * 127.1 + v * 311.7) * 43758.5453,
+            p = n - Math.floor(n);
+          if (p < gate + k * k * 0.4) continue;
+          g.fillStyle = col(ink(k));
+          g.fillRect(u * z, v * z, z * 1.15, z * 1.15);
+        }
+    };
+    const glowLine = () => {
+      g.save();
+      g.lineCap = "butt";
+      line(r * 1.7, 0.3, 0);
+      line(r * 1.1, 0.2, 0);
+      g.restore();
+    };
+    switch (st.b) {
+      case 0:
+        line(r * 2, 1, 0);
+        break;
+      case 1:
+        dots(Math.max(1, r / 6), (x, y) =>
+          glow(x, y, r * 1.35, [
+            [0, 0.16],
+            [0.5, 0.07],
+            [1, 0],
+          ]),
+        );
+        break;
+      case 2:
+        hair(0);
+        break;
+      case 3:
+        hair(0.35);
+        break;
+      case 4: {
+        const w = Math.max(1, r * 1.7 * Math.max(0.16, 1 - d / (r * 1.4 + 8)));
+        st.w = st.w === undefined ? r * 0.25 : st.w * 0.78 + w * 0.22;
+        line(st.w, 1, 0);
+        break;
+      }
+      case 5:
+        quad(-r * 0.5, r * 0.95);
+        break;
+      case 6:
+        dots(Math.max(1, r / 3), (x, y) => grain(x, y, r, Math.max(1.8, r / 11), 0.36, (q) => 0.95 - q * 0.25));
+        break;
+      case 7:
+        glowLine();
+        dots(Math.max(1, r / 4), (x, y) => grain(x, y, r, Math.max(1.2, r / 17), 0.5, (q) => 0.5 * (1 - q * q)));
+        break;
+      case 8:
+        dots(Math.max(2, r / 6), (x, y) => {
+          for (let i = 0; i < 10 + r * 0.7; i++) {
+            const t = rnd() * 6.3,
+              q = Math.pow(rnd(), 0.9) * r * 1.35,
+              z = 0.8 + rnd() * 1.3;
+            g.fillStyle = col(0.75);
+            g.fillRect(x + Math.cos(t) * q, y + Math.sin(t) * q, z, z);
+          }
+        });
+        break;
+      case 9:
+        dots(Math.max(1.5, r / 5), (x, y) =>
+          glow(x, y, r * (1 + Math.sin(st.run / 30) * 0.14), [
+            [0, 0.04],
+            [0.8, 0.05],
+            [0.93, 0.13],
+            [1, 0],
+          ]),
+        );
+        break;
+      case 10:
+        quad(nx * r * 1.1, ny * r * 1.1);
+        g.lineCap = "butt";
+        [
+          [0.92, "255,255,255", 0.5, 7],
+          [0.55, "0,0,0", 0.1, 5],
+          [0.1, "255,255,255", 0.16, 4],
+          [-0.4, "0,0,0", 0.1, 6],
+          [-0.92, "0,0,0", 0.34, 7],
+        ].forEach(([o, c, x, w]: any) => {
+          g.lineWidth = Math.max(1, r / w);
+          g.strokeStyle = `rgba(${c},${x})`;
+          g.beginPath();
+          g.moveTo(a[0] + nx * r * o, a[1] + ny * r * o);
+          g.lineTo(b[0] + nx * r * o, b[1] + ny * r * o);
+          g.stroke();
+        });
+        break;
+      default:
+        line(r * 0.5, 1, 0);
+        dots(Math.max(3, r * 0.5), (x, y) => {
+          g.fillStyle = col(1);
+          for (let i = 0; i < 3; i++) {
+            const t = rnd() * 6.3,
+              q = r * (0.3 + rnd() * rnd() * 1.9),
+              z = Math.max(0.6, r * 0.2 * rnd() * (1.9 - (q / r) * 0.6));
+            g.beginPath();
+            g.ellipse(x + Math.cos(t) * q, y + Math.sin(t) * q, z * (1 + rnd() * 0.8), z, t, 0, 7);
+            g.fill();
+          }
+          if (rnd() < 0.1) {
+            g.lineWidth = Math.max(1, r * 0.13);
+            g.strokeStyle = col(1);
+            const L = r * (0.7 + rnd() * 1.3);
+            g.beginPath();
+            g.moveTo(x, y);
+            g.lineTo(x, y + L);
+            g.stroke();
+            g.beginPath();
+            g.arc(x, y + L, r * 0.11, 0, 7);
+            g.fill();
+          }
+        });
+    }
+  }
+  run(g, b, r, c, pts) {
+    const st = { b, r, c, run: 0 };
+    for (let i = 1; i < pts.length; i++) this.seg(g, st, pts[i - 1], pts[i]);
+  }
+  paint() {
+    if (!this.g || !this.photo) return;
+    const g = this.g;
+    g.clearRect(0, 0, this.W, this.H);
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, this.W, this.H);
+    this.state.L.forEach((l) => {
+      if (!l.eye) return;
+      if (l.photo) {
+        if (this.photo.naturalWidth) g.drawImage(this.photo, 0, 0, this.W, this.H);
+        return;
+      }
+      if (this.live && l.id === this.state.active) {
+        const t = this.tmp.getContext("2d");
+        t.clearRect(0, 0, this.W, this.H);
+        t.drawImage(this.C[l.id], 0, 0);
+        this.blend(t);
+        g.drawImage(this.tmp, 0, 0);
+      } else g.drawImage(this.C[l.id], 0, 0);
+    });
+    if (!this.live)
+      this.el.querySelectorAll("[data-thumb]").forEach((c: any) => {
+        const t = c.getContext("2d"),
+          l = this.state.L.find((q) => q.id === +c.dataset.thumb);
+        if (!l) return;
+        t.clearRect(0, 0, 64, 48);
+        const m = l.photo ? this.photo : this.C[l.id];
+        if (m && (m.naturalWidth || m.width)) {
+          const k = Math.min(64 / this.W, 48 / this.H);
+          t.drawImage(m, 32 - (this.W * k) / 2, 24 - (this.H * k) / 2, this.W * k, this.H * k);
+        }
+      });
+  }
+  demos() {
+    this.el.querySelectorAll("[data-demo]").forEach((c: any) => {
+      const g = c.getContext("2d"),
+        i = +c.dataset.demo;
+      g.clearRect(0, 0, 400, 140);
+      this.run(
+        g,
+        i,
+        [22, 26, 24, 24, 17, 24, 20, 26, 20, 26, 22, 17][i],
+        this.rgb(),
+        Array.from({ length: 60 }, (_, j) => [46 + j * 5.2, 72 + Math.sin((j / 59) * 6.28) * 27]),
+      );
+    });
+  }
+  renderVals(): any {
+    const s = this.state,
+      hex = (q) => {
+        const f = (n) => {
+          const k = (n + q.h / 60) % 6;
+          return Math.round(255 * (q.v - q.v * q.s * Math.max(0, Math.min(k, 4 - k, 1))));
+        };
+        return `${f(5)},${f(3)},${f(1)}`;
+      };
+    const c = hex(s),
+      fill = (q, a) => ({ display: "block", width: "100%", height: "100%", background: `rgba(${hex(q)},${a / 100})` }),
+      an = (-s.h * Math.PI) / 180,
+      box = (on) => ({
+        width: "48px",
+        height: "48px",
+        flexShrink: 0,
+        padding: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        border: on ? "2px solid #fff" : "2px solid transparent",
+        borderRadius: "9px",
+        background: on ? "rgba(12,18,32,.4)" : "transparent",
+        color: "#fff",
+      });
+    const ring = {
+      position: "absolute",
+      width: "28px",
+      height: "28px",
+      boxSizing: "border-box",
+      borderRadius: "50%",
+      border: "4px solid #fff",
+      boxShadow: "0 0 0 2px #4a505c, inset 0 0 0 1px #4a505c",
+      pointerEvents: "none",
+    };
+    return {
+      title: this.props.title,
+      room: this.props.room,
+      leave: this.leave,
+      setRoot: this.setRoot,
+      stop: this.stop,
+      down: this.down,
+      move: this.move,
+      up: this.up,
+      undo: this.undo,
+      redo: this.redo,
+      undoOp: this.und.length ? "1" : ".45",
+      redoOp: this.red.length ? "1" : ".45",
+      zoomPct: s.pct,
+      addPhoto: this.addPhoto,
+      oColor: this.oColor,
+      oStroke: this.oStroke,
+      oLayers: this.oLayers,
+      oGear: this.oGear,
+      oShare: this.oShare,
+      tBrush: this.tBrush,
+      tErase: this.tErase,
+      brushOn: s.erase ? "false" : "true",
+      eraseOn: s.erase ? "true" : "false",
+      brushBox: box(!s.erase),
+      eraseBox: box(s.erase),
+      pColor: s.panel === "color",
+      pStroke: s.panel === "stroke",
+      pLayers: s.panel === "layers",
+      pGear: s.panel === "gear",
+      pShare: s.panel === "share",
+      note: s.note,
+      layerCount: s.L.length,
+      fitNow: this.fitNow,
+      clearLayer: this.clearLayer,
+      togglePen: this.togglePen,
+      penLabel: s.pen ? this.props.t("Paint with pencil only: on") : this.props.t("Paint with pencil only: off"),
+      save: this.save,
+      saveNew: this.saveNew,
+      size: s.size,
+      setSize: this.setSize,
+      sizeThumb: {
+        position: "absolute",
+        top: "10px",
+        left: `calc(${(s.size - 1) / 299} * (100% - 52px))`,
+        width: "52px",
+        height: "27px",
+        boxSizing: "border-box",
+        border: "2px solid #fff",
+        borderRadius: "14px",
+        background: "#26304a",
+        fontWeight: 700,
+        fontSize: "15px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      },
+      chip: fill(s, s.opacity),
+      prevChip: fill(s.prev, s.prev.a),
+      usePrev: this.usePrev,
+      hue: s.h,
+      sat: Math.round(s.s * 100),
+      hueDown: this.hueDown,
+      hueMove: this.hueMove,
+      hueKey: this.hueKey,
+      svDown: this.svDown,
+      svMove: this.svMove,
+      svKey: this.svKey,
+      hueDot: { ...ring, left: 126 + Math.cos(an) * 120 + "px", top: 126 + Math.sin(an) * 120 + "px" },
+      svStyle: {
+        position: "relative",
+        width: "286px",
+        height: "280px",
+        touchAction: "none",
+        cursor: "crosshair",
+        background: `linear-gradient(0deg, #000, transparent), linear-gradient(90deg, #fff, hsl(${s.h} 100% 50%))`,
+      },
+      svDot: { ...ring, left: `calc(${s.s * 100}% - 14px)`, top: `calc(${(1 - s.v) * 100}% - 14px)` },
+      opacity: s.opacity,
+      setOp: this.setOp,
+      alphaFill: { display: "block", width: "100%", height: "100%", background: `linear-gradient(90deg, rgba(${c},0), rgb(${c}))` },
+      alphaDot: { ...ring, top: "8px", left: `calc(${(s.opacity - 5) / 95} * (100% - 28px))` },
+      wells: s.wells.map((w, i) => {
+        const put = () => {
+          const W = [...this.state.wells],
+            z = this.state;
+          W[i] = { h: z.h, s: z.s, v: z.v };
+          this.setState({ wells: W });
+        };
+        return {
+          plus: w ? "" : "+",
+          label: w ? this.props.t("Colour {n}, hold to replace", { n: i + 1 }) : this.props.t("Keep the current colour here"),
+          tap: () => {
+            if (this.held) {
+              this.held = false;
+              return;
+            }
+            if (w) this.setState({ h: w.h, s: w.s, v: w.v });
+            else put();
+          },
+          hold: () => {
+            this.held = false;
+            clearTimeout(this.ht);
+            if (w)
+              this.ht = setTimeout(() => {
+                this.held = true;
+                put();
+              }, 550);
+          },
+          free: () => clearTimeout(this.ht),
+          style: {
+            height: "44px",
+            padding: 0,
+            border: 0,
+            borderRadius: "7px",
+            background: w ? `rgb(${hex(w)})` : "#e9eaec",
+            color: "#6d737d",
+            fontSize: "24px",
+            fontWeight: 700,
+            lineHeight: 1,
+            boxShadow: "inset 0 0 0 1px rgba(30,36,50,.3), inset 0 2px 3px rgba(30,36,50,.22)",
+          },
+        };
+      }),
+      strokes: this.B.map((name, i) => ({
+        name: this.props.t(name),
+        on: i === s.brush ? "true" : "false",
+        pick: () => this.setState({ brush: i, panel: "" }),
+        style: {
+          padding: 0,
+          border: 0,
+          borderRadius: "7px",
+          overflow: "hidden",
+          background: i === s.brush ? "#fff" : "#eceded",
+          color: "#20242c",
+          fontWeight: 600,
+          textAlign: "center",
+          boxShadow: i === s.brush ? "0 0 0 4px #2f6fe0" : "inset 0 0 0 1px #c9ccd1",
+        },
+      })),
+      addLayer: this.addLayer,
+      dropLayer: this.dropLayer,
+      raise: this.raise,
+      lower: this.lower,
+      canDrop: !this.cur().photo,
+      layers: [...s.L].reverse().map((l) => {
+        const set = (o) => this.setState({ L: s.L.map((q) => (q.id === l.id ? { ...q, ...o } : q)) }),
+          on = l.id === s.active;
+        return {
+          id: l.id,
+          name: l.name,
+          on: on ? "true" : "false",
+          pick: () => this.setState({ active: l.id }),
+          toggleEye: () => set({ eye: !l.eye }),
+          toggleLock: () => (l.photo ? this.say("The original photo always stays locked.") : set({ lock: !l.lock })),
+          eyeLabel: l.eye ? this.props.t("Hide layer") : this.props.t("Show layer"),
+          lockLabel: l.lock ? this.props.t("Unlock layer") : this.props.t("Lock layer"),
+          eyeOp: l.eye ? "1" : ".4",
+          lockOp: l.lock ? "1" : ".4",
+          lockPath: l.lock ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 7.6-1.6",
+          style: {
+            display: "flex",
+            alignItems: "center",
+            padding: "3px 2px 3px 7px",
+            borderRadius: "7px",
+            background: on ? "#2f6fe0" : "#e3e5e8",
+            color: on ? "#fff" : "#20242c",
+          },
+        };
+      }),
+    };
+  }
+  render() {
+    const v = this.renderVals(),
+      t = this.props.t;
+    return (
+      <div
+        ref={v.setRoot}
+        style={{
+          position: "fixed",
+          inset: "0",
+          overflow: "hidden",
+          background: "#3a4048",
+          font: "400 16px/1.4 'Familjen Grotesk Variable', sans-serif",
+          color: "#fff",
+          userSelect: "none",
+        }}
+      >
+        <div
+          data-stage="1"
+          onPointerDown={v.down}
+          onPointerMove={v.move}
+          onPointerUp={v.up}
+          onPointerCancel={v.up}
+          style={{ position: "absolute", inset: "0", overflow: "hidden", touchAction: "none", cursor: "crosshair" }}
+        >
+          <canvas data-cv="1" style={{ position: "absolute", left: "0", top: "0", transformOrigin: "0 0", boxShadow: "0 0 0 1px #14181a" }} />
+        </div>
+        <header
+          style={{
+            position: "absolute",
+            left: "0",
+            right: "0",
+            top: "0",
+            height: "64px",
+            boxSizing: "border-box",
+            padding: "0 12px",
+            background: "linear-gradient(rgba(12,18,32,.72), rgba(12,18,32,.4))",
+            display: "grid",
+            gridTemplateColumns: "1fr minmax(0, auto) 1fr",
+            alignItems: "center",
+          }}
+        >
+          <button
+            onClick={v.leave}
+            style={{
+              border: "0",
+              background: "transparent",
+              justifySelf: "start",
+              position: "relative",
+              minHeight: "44px",
+              display: "flex",
+              alignItems: "center",
+              padding: "0 14px 0 26px",
+              color: "#fff",
+              fontWeight: "700",
+              textDecoration: "none",
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 92 36"
+              preserveAspectRatio="none"
+              style={{ position: "absolute", left: "0", top: "4px", width: "100%", height: "36px" }}
+            >
+              <path
+                d="M15 2H86a4 4 0 0 1 4 4V30a4 4 0 0 1-4 4H15L2 18Z"
+                fill="rgba(12,18,32,.35)"
+                stroke="#fff"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            <span style={{ position: "relative" }}>{t("Back")}</span>
+          </button>
+          <h1
+            style={{
+              margin: "0",
+              fontSize: "clamp(15px, 2.4vw, 21px)",
+              fontWeight: "700",
+              minWidth: "0",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              textShadow: "0 1px 2px rgba(0,0,0,.7)",
+            }}
+          >
+            {v.title}
+            {" @ "}
+            {v.zoomPct}
+            {"%"}
+          </h1>
+          <div style={{ justifySelf: "end", display: "flex", gap: "4px" }}>
+            <label
+              htmlFor="addimg"
+              aria-label={t("Add a photo as a new layer")}
+              style={{ width: "48px", height: "48px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+            >
+              <svg
+                aria-hidden="true"
+                width="28"
+                height="28"
+                viewBox="0 0 28 28"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+              >
+                <path d="M3 5h22v18H3Z" />
+                <path d="M6 20l6-7 4 4 3-3 4 6Z" fill="currentColor" strokeWidth="1" />
+                <circle cx="19" cy="10" r="1.6" fill="currentColor" />
+              </svg>
+            </label>
+            <input id="addimg" type="file" accept="image/*" onChange={v.addPhoto} style={{ position: "absolute", width: "1px", height: "1px", opacity: "0" }} />
+            <button
+              onClick={v.oShare}
+              aria-label={t("Save and share")}
+              style={{
+                width: "48px",
+                height: "48px",
+                flexShrink: "0",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0",
+                border: "0",
+                borderRadius: "9px",
+                background: "transparent",
+                color: "#fff",
+              }}
+            >
+              <svg
+                aria-hidden="true"
+                width="28"
+                height="28"
+                viewBox="0 0 28 28"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+              >
+                <path d="M11 8H4v16h18v-7" />
+                <path d="M10 17c0-6 4-9 10-9M17 3l7 5-7 5Z" />
+              </svg>
+            </button>
+          </div>
+        </header>
+        <footer
+          className="studio-bar"
+          style={{
+            position: "absolute",
+            left: "0",
+            right: "0",
+            bottom: "0",
+            boxSizing: "border-box",
+            padding: "0 12px",
+            background: "linear-gradient(rgba(12,18,32,.4), rgba(12,18,32,.78))",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <button
+            onClick={v.oColor}
+            aria-label={t("Colour")}
+            style={{
+              width: "64px",
+              height: "44px",
+              flexShrink: "0",
+              padding: "0",
+              border: "2px solid #fff",
+              borderRadius: "7px",
+              overflow: "hidden",
+              background: "repeating-conic-gradient(#c9ccd1 0 25%, #fff 0 50%) 0 0 / 12px 12px",
+            }}
+          >
+            <span style={v.chip} />
+          </button>
+          <div className="studio-gap" style={{ width: "26px" }} />
+          <button onClick={v.tBrush} aria-label={t("Brush")} aria-pressed={v.brushOn} style={v.brushBox}>
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M24 3C18 6 13 12 11 16l3 3c4-3 9-9 10-16Z" fill="currentColor" strokeWidth="1" />
+              <path d="M10 17c-4 0-3 5-7 6c4 3 11 1 10-3Z" fill="currentColor" strokeWidth="1" />
+            </svg>
+          </button>
+          <button onClick={v.tErase} aria-label={t("Eraser")} aria-pressed={v.eraseOn} style={v.eraseBox}>
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M4 18L16 5l8 5L13 23H7Z" fill="currentColor" strokeWidth="1.5" />
+              <path d="M9 12.500l8 5.500" stroke="#26304a" strokeWidth="1.800" />
+            </svg>
+          </button>
+          <div className="studio-gap" style={{ width: "18px" }} />
+          <button
+            onClick={v.oStroke}
+            aria-label={t("Choose one of 12 brush strokes")}
+            style={{
+              width: "48px",
+              height: "48px",
+              flexShrink: "0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0",
+              border: "0",
+              borderRadius: "9px",
+              background: "transparent",
+              color: "#fff",
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="32"
+              height="32"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M2 23C6 19 9 9 12 8s-2 11 1 11S18 7 20 7s-1 6 1 6 3-4 5-7" strokeWidth="3" />
+            </svg>
+          </button>
+          <div className="studio-size" style={{ position: "relative", flex: "1", height: "48px", margin: "0 14px" }}>
+            <span
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: "0",
+                right: "0",
+                top: "19px",
+                height: "8px",
+                border: "1.500px solid #fff",
+                borderRadius: "6px",
+                background: "rgba(12,18,32,.35)",
+              }}
+            />
+            <span aria-hidden="true" style={v.sizeThumb}>
+              {v.size}
+            </span>
+            <input
+              id="sz"
+              aria-label={t("Brush size")}
+              type="range"
+              min="1"
+              max="300"
+              value={v.size}
+              onChange={v.setSize}
+              style={{ position: "absolute", inset: "0", width: "100%", height: "48px", margin: "0", opacity: "0", cursor: "pointer" }}
+            />
+          </div>
+          <button
+            onClick={v.undo}
+            aria-label={t("Undo")}
+            style={{
+              width: "48px",
+              height: "48px",
+              flexShrink: "0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0",
+              border: "0",
+              borderRadius: "9px",
+              background: "transparent",
+              color: "#fff",
+              opacity: v.undoOp,
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M9 4L4 9l6 4M4 9h12c8 0 8 7 1 7h-5c-5 0-5 7 1 7h6" />
+            </svg>
+          </button>
+          <button
+            onClick={v.redo}
+            aria-label={t("Redo")}
+            style={{
+              width: "48px",
+              height: "48px",
+              flexShrink: "0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0",
+              border: "0",
+              borderRadius: "9px",
+              background: "transparent",
+              color: "#fff",
+              opacity: v.redoOp,
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M19 4l5 5-6 4M24 9H12c-8 0-8 7-1 7h5c5 0 5 7-1 7H9" />
+            </svg>
+          </button>
+          <button
+            onClick={v.oGear}
+            aria-label={t("Studio settings")}
+            style={{
+              width: "48px",
+              height: "48px",
+              flexShrink: "0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0",
+              border: "0",
+              borderRadius: "9px",
+              background: "transparent",
+              color: "#fff",
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <circle cx="14" cy="14" r="6.500" strokeWidth="5" />
+              <path
+                d="M14 2.500v4M14 21.500v4M2.500 14h4M21.500 14h4M5.900 5.900l2.800 2.800M19.300 19.300l2.800 2.800M5.900 22.100l2.800-2.800M19.300 8.700l2.800-2.800"
+                strokeWidth="4"
+                strokeLinecap="butt"
+              />
+            </svg>
+          </button>
+          <button
+            onClick={v.oLayers}
+            aria-label={t("Layers")}
+            style={{
+              position: "relative",
+              width: "48px",
+              height: "48px",
+              flexShrink: "0",
+              padding: "0",
+              border: "0",
+              background: "transparent",
+              color: "#fff",
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: "7px",
+                top: "8px",
+                width: "26px",
+                height: "27px",
+                border: "2px solid #fff",
+                borderRadius: "6px",
+                boxSizing: "border-box",
+              }}
+            />
+            <span
+              style={{
+                position: "absolute",
+                left: "13px",
+                top: "14px",
+                width: "28px",
+                height: "28px",
+                border: "2px solid #fff",
+                borderRadius: "6px",
+                boxSizing: "border-box",
+                background: "#26304a",
+                fontWeight: "700",
+                fontSize: "15px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {v.layerCount}
+            </span>
+          </button>
+        </footer>
+        {v.pColor && (
+          <>
+            <section
+              className="studio-pop"
+              aria-label={t("Colour")}
+              style={{
+                position: "absolute",
+                left: "12px",
+                bottom: "calc(var(--bar) + 16px)",
+                width: "640px",
+                background: "#f6f6f4",
+                color: "#20242c",
+                border: "6px solid #1b2440",
+                borderRadius: "10px",
+                boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+                padding: "18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="studio-tip"
+                style={{
+                  position: "absolute",
+                  left: "16px",
+                  bottom: "-23px",
+                  width: "38px",
+                  height: "18px",
+                  background: "#1b2440",
+                  clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+                }}
+              />
+              <div style={{ position: "relative", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "24px" }}>
+                <div
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={t("Hue")}
+                  aria-valuemin={0}
+                  aria-valuemax={359}
+                  aria-valuenow={v.hue}
+                  onKeyDown={v.hueKey}
+                  onPointerDown={v.hueDown}
+                  onPointerMove={v.hueMove}
+                  style={{
+                    position: "relative",
+                    width: "280px",
+                    height: "280px",
+                    flexShrink: "0",
+                    borderRadius: "50%",
+                    touchAction: "none",
+                    cursor: "pointer",
+                    background: "conic-gradient(from 90deg, #f00, #f0f, #00f, #0ff, #0f0, #ff0, #f00)",
+                  }}
+                >
+                  <span aria-hidden="true" style={{ position: "absolute", inset: "40px", borderRadius: "50%", background: "#f6f6f4" }} />
+                  <span aria-hidden="true" style={v.hueDot} />
+                  <button
+                    onClick={v.usePrev}
+                    onPointerDown={v.stop}
+                    aria-label={t("Back to the previous colour")}
+                    style={{
+                      position: "absolute",
+                      left: "72px",
+                      top: "74px",
+                      width: "68px",
+                      height: "68px",
+                      borderRadius: "50%",
+                      padding: "0",
+                      border: "0",
+                      overflow: "hidden",
+                      background: "repeating-conic-gradient(#c9ccd1 0 25%, #fff 0 50%) 0 0 / 12px 12px",
+                    }}
+                  >
+                    <span style={v.prevChip} />
+                  </button>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      left: "106px",
+                      top: "106px",
+                      width: "100px",
+                      height: "100px",
+                      borderRadius: "50%",
+                      border: "4px solid #f6f6f4",
+                      boxSizing: "border-box",
+                      overflow: "hidden",
+                      background: "repeating-conic-gradient(#c9ccd1 0 25%, #fff 0 50%) 0 0 / 12px 12px",
+                    }}
+                  >
+                    <span style={v.chip} />
+                  </span>
+                </div>
+                <div
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={t("Shade")}
+                  aria-valuenow={v.sat}
+                  onKeyDown={v.svKey}
+                  onPointerDown={v.svDown}
+                  onPointerMove={v.svMove}
+                  style={v.svStyle}
+                >
+                  <span style={v.svDot} />
+                </div>
+              </div>
+              <div style={{ position: "relative", height: "44px", margin: "12px 0 10px" }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    left: "0",
+                    right: "0",
+                    top: "13px",
+                    height: "18px",
+                    borderRadius: "9px",
+                    overflow: "hidden",
+                    background: "repeating-conic-gradient(#c9ccd1 0 25%, #fff 0 50%) 0 0 / 12px 12px",
+                    boxShadow: "inset 0 0 0 1px #8b909a",
+                  }}
+                >
+                  <span style={v.alphaFill} />
+                </span>
+                <span aria-hidden="true" style={v.alphaDot} />
+                <input
+                  id="op"
+                  aria-label={t("How opaque the paint is")}
+                  type="range"
+                  min="5"
+                  max="100"
+                  value={v.opacity}
+                  onChange={v.setOp}
+                  style={{ position: "absolute", inset: "0", width: "100%", height: "44px", margin: "0", opacity: "0", cursor: "pointer" }}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: "6px" }}>
+                {v.wells.map((w, i) => (
+                  <Fragment key={i}>
+                    <button aria-label={w.label} onClick={w.tap} onPointerDown={w.hold} onPointerUp={w.free} onPointerLeave={w.free} style={w.style}>
+                      {w.plus}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+        {v.pStroke && (
+          <>
+            <section
+              className="studio-pop"
+              aria-label={t("Brush strokes")}
+              style={{
+                position: "absolute",
+                left: "12px",
+                bottom: "calc(var(--bar) + 16px)",
+                width: "700px",
+                background: "#f6f6f4",
+                color: "#20242c",
+                border: "6px solid #1b2440",
+                borderRadius: "10px",
+                boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+                padding: "18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="studio-tip"
+                style={{
+                  position: "absolute",
+                  left: "238px",
+                  bottom: "-23px",
+                  width: "38px",
+                  height: "18px",
+                  background: "#1b2440",
+                  clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+                }}
+              />
+              <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
+                {v.strokes.map((b, i) => (
+                  <Fragment key={i}>
+                    <button onClick={b.pick} aria-pressed={b.on} style={b.style}>
+                      <canvas data-demo={i} aria-hidden="true" width="400" height="140" style={{ width: "100%", height: "auto", display: "block" }} />
+                      <span style={{ display: "block", padding: "0 10px 8px" }}>{b.name}</span>
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+        {v.pLayers && (
+          <>
+            <section
+              className="studio-pop"
+              aria-label={t("Layers")}
+              style={{
+                position: "absolute",
+                right: "12px",
+                bottom: "calc(var(--bar) + 16px)",
+                width: "330px",
+                background: "#f6f6f4",
+                color: "#20242c",
+                border: "6px solid #1b2440",
+                borderRadius: "10px",
+                boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+                padding: "18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="studio-tip"
+                style={{
+                  position: "absolute",
+                  right: "14px",
+                  bottom: "-23px",
+                  width: "38px",
+                  height: "18px",
+                  background: "#1b2440",
+                  clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+                }}
+              />
+              <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: "7px" }}>
+                <div style={{ display: "flex", alignItems: "center" }}>
+                  <h2 style={{ margin: "0", fontSize: "18px", flex: "1" }}>{t("Layers")}</h2>
+                  <button
+                    onClick={v.addLayer}
+                    aria-label={t("Add layer")}
+                    style={{
+                      width: "48px",
+                      height: "44px",
+                      border: "0",
+                      borderRadius: "7px",
+                      background: "#1b2440",
+                      color: "#fff",
+                      fontSize: "24px",
+                      lineHeight: "1",
+                    }}
+                  >
+                    {"+"}
+                  </button>
+                </div>
+                {v.layers.map((l, i) => (
+                  <Fragment key={i}>
+                    <div style={l.style}>
+                      <button
+                        onClick={l.pick}
+                        aria-pressed={l.on}
+                        style={{
+                          flex: "1",
+                          minWidth: "0",
+                          minHeight: "54px",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "10px",
+                          border: "0",
+                          background: "transparent",
+                          color: "inherit",
+                          textAlign: "left",
+                          padding: "0",
+                          fontWeight: "600",
+                        }}
+                      >
+                        <canvas
+                          data-thumb={l.id}
+                          aria-hidden="true"
+                          width="64"
+                          height="48"
+                          style={{ width: "64px", height: "48px", borderRadius: "4px", background: "#fff", flexShrink: "0" }}
+                        />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.name}</span>
+                      </button>
+                      <button
+                        onClick={l.toggleEye}
+                        aria-label={l.eyeLabel}
+                        style={{ width: "44px", height: "44px", border: "0", background: "transparent", color: "inherit", opacity: l.eyeOp, padding: "0" }}
+                      >
+                        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                          <path d="M2 12c4-7 16-7 20 0c-4 7-16 7-20 0Z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={l.toggleLock}
+                        aria-label={l.lockLabel}
+                        style={{ width: "44px", height: "44px", border: "0", background: "transparent", color: "inherit", opacity: l.lockOp, padding: "0" }}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M5 11h14v10H5Z" />
+                          <path d={l.lockPath} />
+                        </svg>
+                      </button>
+                    </div>
+                  </Fragment>
+                ))}
+                {v.canDrop && (
+                  <>
+                    <div style={{ display: "flex", gap: "7px" }}>
+                      <button
+                        onClick={v.raise}
+                        style={{
+                          minHeight: "48px",
+                          width: "100%",
+                          padding: "0",
+                          border: "0",
+                          borderRadius: "7px",
+                          background: "#e3e5e8",
+                          color: "#20242c",
+                          fontWeight: "600",
+                          textAlign: "center",
+                        }}
+                      >
+                        {t("Up")}
+                      </button>
+                      <button
+                        onClick={v.lower}
+                        style={{
+                          minHeight: "48px",
+                          width: "100%",
+                          padding: "0",
+                          border: "0",
+                          borderRadius: "7px",
+                          background: "#e3e5e8",
+                          color: "#20242c",
+                          fontWeight: "600",
+                          textAlign: "center",
+                        }}
+                      >
+                        {t("Down")}
+                      </button>
+                      <button
+                        onClick={v.dropLayer}
+                        style={{
+                          minHeight: "48px",
+                          width: "100%",
+                          padding: "0",
+                          border: "0",
+                          borderRadius: "7px",
+                          background: "#e3e5e8",
+                          color: "#a8200e",
+                          fontWeight: "600",
+                          textAlign: "center",
+                        }}
+                      >
+                        {t("Delete")}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+        {v.pGear && (
+          <>
+            <section
+              className="studio-pop"
+              aria-label={t("Studio settings")}
+              style={{
+                position: "absolute",
+                right: "12px",
+                bottom: "calc(var(--bar) + 16px)",
+                width: "330px",
+                background: "#f6f6f4",
+                color: "#20242c",
+                border: "6px solid #1b2440",
+                borderRadius: "10px",
+                boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+                padding: "18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="studio-tip"
+                style={{
+                  position: "absolute",
+                  right: "68px",
+                  bottom: "-23px",
+                  width: "38px",
+                  height: "18px",
+                  background: "#1b2440",
+                  clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+                }}
+              />
+              <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: "7px" }}>
+                <button
+                  onClick={v.fitNow}
+                  style={{
+                    minHeight: "48px",
+                    width: "100%",
+                    padding: "0 14px",
+                    border: "0",
+                    borderRadius: "7px",
+                    background: "#e3e5e8",
+                    color: "#20242c",
+                    fontWeight: "600",
+                    textAlign: "left",
+                  }}
+                >
+                  {t("Fit the picture to the screen")}
+                </button>
+                <button
+                  onClick={v.clearLayer}
+                  style={{
+                    minHeight: "48px",
+                    width: "100%",
+                    padding: "0 14px",
+                    border: "0",
+                    borderRadius: "7px",
+                    background: "#e3e5e8",
+                    color: "#20242c",
+                    fontWeight: "600",
+                    textAlign: "left",
+                  }}
+                >
+                  {t("Clear this layer")}
+                </button>
+                <button
+                  onClick={v.togglePen}
+                  style={{
+                    minHeight: "48px",
+                    width: "100%",
+                    padding: "0 14px",
+                    border: "0",
+                    borderRadius: "7px",
+                    background: "#e3e5e8",
+                    color: "#20242c",
+                    fontWeight: "600",
+                    textAlign: "left",
+                  }}
+                >
+                  {v.penLabel}
+                </button>
+                <p style={{ margin: "6px 4px 0" }}>{t("With the pencil setting on, a finger moves the picture instead of painting.")}</p>
+              </div>
+            </section>
+          </>
+        )}
+        {v.pShare && (
+          <>
+            <section
+              className="studio-pop"
+              aria-label={t("Save")}
+              style={{
+                position: "absolute",
+                right: "12px",
+                top: "76px",
+                width: "330px",
+                background: "#f6f6f4",
+                color: "#20242c",
+                border: "6px solid #1b2440",
+                borderRadius: "10px",
+                boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+                padding: "18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="studio-tip"
+                style={{
+                  position: "absolute",
+                  right: "14px",
+                  top: "-23px",
+                  width: "38px",
+                  height: "18px",
+                  background: "#1b2440",
+                  clipPath: "polygon(50% 0, 100% 100%, 0 100%)",
+                }}
+              />
+              <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: "7px" }}>
+                {v.room && (
+                  <>
+                    <button
+                      onClick={v.save}
+                      style={{
+                        minHeight: "48px",
+                        width: "100%",
+                        padding: "0 14px",
+                        border: "0",
+                        borderRadius: "7px",
+                        fontWeight: "600",
+                        textAlign: "left",
+                        background: "#1b2440",
+                        color: "#fff",
+                      }}
+                    >
+                      {t("Show this version in Loodsloper")}
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={v.saveNew}
+                  style={{
+                    minHeight: "48px",
+                    width: "100%",
+                    padding: "0 14px",
+                    border: "0",
+                    borderRadius: "7px",
+                    fontWeight: "600",
+                    textAlign: "left",
+                    background: "#e3e5e8",
+                    color: "#20242c",
+                  }}
+                >
+                  {t("Save as a new photo")}
+                </button>
+                <p style={{ margin: "6px 4px 0" }}>{t("The original photo is never changed.")}</p>
+              </div>
+            </section>
+          </>
+        )}
+        {v.note && (
+          <>
+            <div
+              role="status"
+              style={{
+                position: "absolute",
+                left: "50%",
+                top: "84px",
+                transform: "translateX(-50%)",
+                background: "#1b2440",
+                color: "#fff",
+                borderRadius: "8px",
+                padding: "12px 20px",
+                fontWeight: "600",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {v.note}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+}

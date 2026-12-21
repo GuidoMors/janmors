@@ -1,0 +1,284 @@
+// Behind the door: logging in, the menu, and what the pages share.
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import type { Photo } from "../../shared/show";
+import { api, ApiError, type Folder, type User } from "../api";
+import { translator, type T } from "../i18n";
+import { useLang } from "../loodsloper/Loodsloper";
+import { go, usePlace } from "../router";
+import Accounts from "./Accounts";
+import Galleries from "./Galleries";
+import Paint from "./Paint";
+import Photos from "./Photos";
+import Rooms from "./Rooms";
+import Settings from "./Settings";
+
+const Canvas = lazy(() => import("../studio/Canvas"));
+export { Canvas };
+
+interface Shared {
+  t: T;
+  me: User;
+  isAdmin: boolean;
+  setMe: (u: User | null) => void;
+  photos: Photo[];
+  folders: Folder[];
+  /** reads the photo list again, after looking for changes in Dropbox when `sync` is true */
+  refresh: (sync?: boolean) => Promise<void>;
+  /** 'loading' until the first list is there */
+  state: "loading" | "ready" | "no-dropbox";
+  /** runs something and shows its error, if any; true when it went well */
+  attempt: (what: () => Promise<unknown>, done?: string) => Promise<boolean>;
+  say: (note: string) => void;
+}
+const Context = createContext<Shared>(null!);
+export const useAdmin = () => useContext(Context);
+
+export function Link({ to, className, children, ...rest }: { to: string; className?: string; children: ReactNode; "aria-current"?: "page" }) {
+  return (
+    <a
+      href={to}
+      className={className}
+      {...rest}
+      onClick={(e: MouseEvent) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        go(to);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+export default function Admin() {
+  const [lang] = useLang(),
+    [me, setMe] = useState<User | null | undefined>();
+  const { path } = usePlace();
+  useEffect(() => {
+    api.me().then(
+      (r) => setMe(r.user),
+      () => setMe(null),
+    );
+  }, []);
+  useEffect(() => {
+    if (me && !path.startsWith("/admin")) go("/admin/photos", null, true);
+  }, [me, path]);
+  useEffect(() => {
+    document.documentElement.lang = me?.lang ?? lang;
+  }, [me, lang]);
+  if (me === undefined) return null;
+  if (!me) return <Login t={translator(lang)} onUser={setMe} />;
+  return <Inside me={me} setMe={setMe} />;
+}
+
+function Login({ t, onUser }: { t: T; onUser: (u: User) => void }) {
+  const [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [note, setNote] = useState(""),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    document.title = "Jan Mors";
+  }, []);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      onUser((await api.login(email, password)).user);
+    } catch (x) {
+      setNote(t(x instanceof Error ? x.message : ""));
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="login">
+      <form onSubmit={send}>
+        <h1>{t("Behind the door")}</h1>
+        <p>{t("For the people who hang the paintings.")}</p>
+        <label>
+          {t("Email")}
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          {t("Password")}
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <p role="alert" className="login-note">
+          {note}
+        </p>
+        <button className="b blue" disabled={busy}>
+          {t("Log in")}
+        </button>
+        <Link to="/">{t("Back to Loodsloper")}</Link>
+      </form>
+    </main>
+  );
+}
+
+const PAGES = [
+  { path: "/admin/photos", name: "Photos", page: Photos },
+  { path: "/admin/galleries", name: "Galleries", page: Galleries },
+  { path: "/admin/loodsloper", name: "Loodsloper", page: Rooms, admin: true },
+  { path: "/admin/paint", name: "Paint studio", page: Paint },
+  { path: "/admin/accounts", name: "Accounts", page: Accounts, admin: true },
+  { path: "/admin/settings", name: "Settings", page: Settings },
+];
+
+function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
+  const t = translator(me.lang),
+    isAdmin = me.role === "admin",
+    { path, query } = usePlace();
+  const [list, setList] = useState<{ photos: Photo[]; folders: Folder[] }>({ photos: [], folders: [] });
+  const [state, setState] = useState<Shared["state"]>("loading"),
+    [note, setNote] = useState("");
+
+  const say = useCallback((text: string) => setNote(text), []);
+  useEffect(() => {
+    if (!note) return;
+    const n = setTimeout(() => setNote(""), 6000);
+    return () => clearTimeout(n);
+  }, [note]);
+  const attempt = useCallback(
+    async (what: () => Promise<unknown>, done = "") => {
+      try {
+        await what();
+        if (done) say(done);
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) setMe(null);
+        say(t(e instanceof Error ? e.message : "Something went wrong. Try again."));
+        return false;
+      }
+    },
+    [t, say, setMe],
+  );
+
+  const refresh = useCallback(
+    async (sync = false) => {
+      await attempt(async () => {
+        setList(await api.photos());
+        if (!(await api.dropbox()).connected) return setState("no-dropbox");
+        setState("ready");
+        while (sync) {
+          const { more } = await api.sync();
+          setList(await api.photos());
+          if (!more) break;
+        }
+      });
+    },
+    [attempt],
+  );
+  useEffect(() => {
+    void refresh(true);
+  }, []);
+  useEffect(() => {
+    setNote("");
+  }, [path]);
+
+  const shared = useMemo<Shared>(
+    () => ({ t, me, isAdmin, setMe, ...list, refresh, state, attempt, say }),
+    [t, me, isAdmin, setMe, list, refresh, state, attempt, say],
+  );
+  const pages = PAGES.filter((p) => isAdmin || !p.admin),
+    here = pages.find((p) => p.path === path) ?? pages[0],
+    Page = here.page;
+  useEffect(() => {
+    document.title = `${t(here.name)}, Jan Mors`;
+  }, [here, t]);
+  // the painting table fills the screen
+  if (here.page === Paint && (query.has("photo") || query.has("room")))
+    return (
+      <Context value={shared}>
+        <Suspense fallback={null}>
+          <Paint />
+        </Suspense>
+      </Context>
+    );
+  return (
+    <Context value={shared}>
+      <div className="admin">
+        <nav aria-label={t("Menu")}>
+          <div className="admin-name">jan mors</div>
+          {pages.map((p) => (
+            <Link key={p.path} to={p.path} aria-current={p === here ? "page" : undefined}>
+              {t(p.name)}
+            </Link>
+          ))}
+          <div className="admin-foot">
+            <span>{state === "no-dropbox" ? t("Dropbox not connected") : ""}</span>
+            <Link to="/">{t("Open Loodsloper")}</Link>
+            <button
+              onClick={() =>
+                void attempt(async () => {
+                  await api.logout();
+                  setMe(null);
+                  go("/login");
+                })
+              }
+            >
+              {t("Log out")}
+            </button>
+          </div>
+        </nav>
+        <main>
+          <Page />
+        </main>
+        <div role="status" className={note ? "toast on" : "toast"}>
+          {note}
+        </div>
+      </div>
+    </Context>
+  );
+}
+
+/** A red question with a yes and a no */
+export function Sure({ question, yes, no, onYes, onNo }: { question: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
+  return (
+    <div className="sure">
+      <p>{question}</p>
+      <button className="b red" onClick={onYes}>
+        {yes}
+      </button>
+      <button className="b line" onClick={onNo}>
+        {no}
+      </button>
+    </div>
+  );
+}
+
+/** Small photos to choose from, with a folder choice and a search box */
+export function PhotoPicker({ label, onPick }: { label: (title: string) => string; onPick: (p: Photo) => void }) {
+  const { t, photos, folders, state } = useAdmin(),
+    [folder, setFolder] = useState("*"),
+    [find, setFind] = useState(""),
+    [max, setMax] = useState(60);
+  const words = find.trim().toLowerCase(),
+    list = photos.filter((p) => (folder === "*" || p.folder === folder) && (!words || p.title.toLowerCase().includes(words)));
+  return (
+    <div className="picker">
+      <div className="row">
+        <select aria-label={t("Folder")} value={folder} onChange={(e) => setFolder(e.target.value)}>
+          <option value="*">{t("All photos")}</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.path.slice(1)}
+            </option>
+          ))}
+        </select>
+        <input type="search" aria-label={t("Search")} placeholder={t("Search")} value={find} onChange={(e) => setFind(e.target.value)} />
+      </div>
+      {!list.length && <p>{state === "loading" ? t("One moment…") : t("No photos found.")}</p>}
+      <div className="picker-grid">
+        {list.slice(0, max).map((p) => (
+          <button key={p.id} aria-label={label(p.title)} title={p.title} onClick={() => onPick(p)}>
+            <img loading="lazy" alt="" src={`/img/${p.id}/${p.rev}/s.jpg`} />
+          </button>
+        ))}
+      </div>
+      {list.length > max && (
+        <button className="b line" onClick={() => setMax(max + 120)}>
+          {t("Show more")}
+        </button>
+      )}
+    </div>
+  );
+}

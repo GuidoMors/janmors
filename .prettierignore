@@ -1,0 +1,6 @@
+dist
+public
+.wrangler
+package-lock.json
+src/loodsloper/rooms.json
+*.md

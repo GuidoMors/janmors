@@ -633,6 +633,20 @@ input[type="file"] {
 .folders > button svg {
   flex-shrink: 0;
 }
+.folders > button.drop {
+  box-shadow: inset 0 0 0 3px var(--yellow);
+  background: #fff3b8;
+}
+.folders-in {
+  width: 100%;
+}
+.chosen label .row {
+  flex-wrap: nowrap;
+}
+.chosen label select {
+  flex: 1;
+  max-width: none;
+}
 .folders > button[aria-pressed="true"] {
   background: var(--ink);
   color: #fff;

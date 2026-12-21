@@ -159,13 +159,47 @@ export const safeName = (name: unknown) => {
   if (!n) throw new Problem(400, "Give it a name first.");
   return n;
 };
-export async function makeFolder(env: Env, name: unknown) {
+/** Makes a folder at the top, or inside `parent` (a folder id). */
+export async function makeFolder(env: Env, name: unknown, parent: unknown) {
   const { metadata: m } = await dropbox.call<{ metadata: { path_lower: string; path_display: string } }>(env, "files/create_folder_v2", {
-    path: "/" + safeName(name),
+    path: (await folderPath(env, typeof parent === "string" ? parent : "")) + "/" + safeName(name),
     autorename: false,
   });
   await env.DB.prepare("INSERT OR REPLACE INTO folders VALUES (?1, ?2)").bind(m.path_lower, m.path_display).run();
   return { id: m.path_lower };
+}
+/** Moves photos to another folder (an id; '' is the top). They keep their id, so galleries and rooms keep them. */
+export async function move(env: Env, ids: unknown, folder: unknown) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 25 || ids.some((i) => typeof i !== "string") || typeof folder !== "string")
+    throw new Problem(400, "That request was not complete.");
+  const dir = await folderPath(env, folder);
+  const { results } = await env.DB.prepare("SELECT id, path_lower, name, folder FROM photos WHERE id IN (SELECT value FROM json_each(?1))")
+    .bind(JSON.stringify(ids))
+    .all<{ id: string; path_lower: string; name: string; folder: string }>();
+  if (!results.length) throw new Problem(404, "That photo is no longer there.");
+  const moved: (ReturnType<typeof row> & { title: string | null })[] = [];
+  try {
+    // one at a time, so a problem stops at the photo it happened to
+    for (const p of results) {
+      if (p.folder === dir.toLowerCase()) continue;
+      const to = `${dir}/${p.name}`;
+      const { metadata: m } = await dropbox.call<{ metadata: dropbox.FileEntry }>(env, "files/move_v2", {
+        from_path: p.path_lower,
+        to_path: to,
+        autorename: true,
+      });
+      // when the name was taken, Dropbox adds " (1)": the photo keeps the title it had
+      moved.push({ ...row(m), title: m.name === p.name ? null : p.name.replace(/\.\w+$/, "") });
+    }
+  } finally {
+    if (moved.length)
+      await env.DB.prepare(
+        "UPDATE photos SET path = j.value ->> 'path', path_lower = j.value ->> 'lower', folder = j.value ->> 'folder', name = j.value ->> 'name', rev = j.value ->> 'rev', title = COALESCE(photos.title, j.value ->> 'title') FROM json_each(?1) j WHERE photos.id = j.value ->> 'id'",
+      )
+        .bind(JSON.stringify(moved))
+        .run();
+  }
+  return { moved: moved.length };
 }
 export async function removeFolder(env: Env, id: string) {
   if (!id) throw new Problem(400, "Pick a folder first.");

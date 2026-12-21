@@ -90,6 +90,15 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       const p = body().path;
       return files.has(p.toLowerCase()) ? problem("path/conflict/folder/..") : json({ metadata: plain(folder(p)) });
     }
+    if (path === "files/move_v2") {
+      const { from_path, to_path } = body();
+      if (!files.has(from_path.toLowerCase())) return problem("from_lookup/not_found/..");
+      if (!files.has(to_path.toLowerCase().slice(0, to_path.lastIndexOf("/"))) && to_path.lastIndexOf("/") > 0) return problem("to/not_found/..");
+      let p = to_path;
+      for (let i = 1; files.has(p.toLowerCase()); i++) p = p.replace(/( \(\d+\))?(\.\w+)$/, ` (${i})$2`);
+      move(from_path, p);
+      return json({ metadata: plain(files.get(p.toLowerCase())) });
+    }
     if (path === "files/delete_v2") return remove(body().path) ? json({}) : problem("path_lookup/not_found/..");
     if (path === "files/upload") {
       let { path: p } = JSON.parse(req.headers["dropbox-api-arg"]);

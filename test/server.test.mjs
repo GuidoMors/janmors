@@ -117,6 +117,33 @@ test("changes in Dropbox come along, and a moved photo keeps its title", async (
 test("uploading, folders and deleting", async () => {
   assert.equal((await admin.post("/api/folders", { name: "Été / 2026" })).status, 200);
   assert.equal((await admin.post("/api/folders", { name: "été   2026" })).status, 409);
+  // users make folders, also inside another one, and move photos around
+  const inner = await user.post("/api/folders", { name: "Binnen", parent: "/été 2026" });
+  assert.equal(inner.data.id, "/été 2026/binnen");
+  assert.equal((await user.post("/api/folders", { name: "x", parent: "/nothing" })).status, 404);
+  assert.equal((await guest.post("/api/folders", { name: "x" })).status, 401);
+  const sea = await byTitle("wide sea"),
+    yellow = await byTitle("Yellow face");
+  box.put("/Été 2026/Binnen/wide sea.jpg");
+  let mv = await user.post("/api/photos/move", { ids: [sea.id, yellow.id], folder: inner.data.id });
+  assert.equal(mv.data.moved, 2, JSON.stringify(mv));
+  const there = await byTitle("wide sea");
+  assert.equal(there?.id, sea.id, "same photo with the same title, so galleries keep it");
+  assert.equal(there.folder, "/été 2026/binnen");
+  assert.ok(box.files.has("/été 2026/binnen/wide sea (1).jpg"), "a photo with the same name is not overwritten");
+  assert.equal((await byTitle("Yellow face")).folder, "/été 2026/binnen");
+  await syncAll();
+  assert.equal((await byTitle("Yellow face")).id, yellow.id);
+  assert.equal((await admin.get("/api/photos")).data.photos.filter((p) => p.id === sea.id).length, 1);
+  mv = await user.post("/api/photos/move", { ids: [sea.id], folder: "" });
+  assert.equal(mv.data.moved, 1);
+  assert.equal((await admin.get("/api/photos")).data.photos.find((p) => p.id === sea.id).folder, "");
+  await user.post("/api/photos/move", { ids: [sea.id, yellow.id], folder: "/paintings" });
+  await user.post("/api/photos/move", { ids: [yellow.id], folder: "/empty" });
+  for (const bad of [{ ids: [], folder: "" }, { ids: "x", folder: "" }, { ids: [sea.id] }])
+    assert.equal((await user.post("/api/photos/move", bad)).status, 400);
+  assert.equal((await user.post("/api/photos/move", { ids: [sea.id], folder: "/nothing" })).status, 404);
+  assert.equal((await guest.post("/api/photos/move", { ids: [sea.id], folder: "" })).status, 401);
   const up = await admin.post(`/api/photos?folder=${encodeURIComponent("/été 2026")}&name=${encodeURIComponent("wide één.jpg")}`, tinyJpeg(480, 320));
   assert.equal(up.status, 200, JSON.stringify(up.data));
   assert.equal(up.data.photo.title, "wide één");
@@ -138,7 +165,6 @@ test("a user paints and makes galleries, and nothing more", async () => {
   assert.equal((await user.post("/api/paintings?title=x", new Uint8Array([1, 2, 3]))).status, 400);
   const id = p.data.photo.id;
   const refused = [
-    ["post", "/api/folders", { name: "x" }],
     ["del", "/api/folders?id=/empty"],
     ["post", "/api/photos?name=x.jpg", tinyJpeg(9, 9)],
     ["patch", `/api/photos/${id}`, { title: "x" }],

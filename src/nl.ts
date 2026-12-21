@@ -94,9 +94,24 @@ export const nl: Record<string, string> = {
   "Go to settings": "Naar instellingen",
   "New folder": "Nieuwe map",
   "Upload to Dropbox": "Uploaden naar Dropbox",
-  "Paint on a photo, or put it in a gallery. Only admins can change what is in Dropbox.":
-    "Schilder op een foto of zet hem in een galerij. Alleen admins kunnen wijzigen wat er in Dropbox staat.",
+  "Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.":
+    "Schilder op een foto, zet hem in een galerij of verplaats hem naar een andere map. Alleen admins kunnen uploaden en verwijderen.",
   "Folder name": "Naam van de map",
+  "Inside “{name}”": "In “{name}”",
+  "Choose several": "Meerdere kiezen",
+  "Stop choosing": "Klaar met kiezen",
+  "Chosen photos": "Gekozen foto's",
+  "1 photo chosen": "1 foto gekozen",
+  "{n} photos chosen": "{n} foto's gekozen",
+  "Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.":
+    "Tik op foto's om ze te kiezen en kies dan waar ze heen gaan. Op een computer kun je ze ook naar een map slepen.",
+  "Move to": "Verplaatsen naar",
+  "Choose a folder": "Kies een map",
+  "The top of Dropbox": "Bovenaan in Dropbox",
+  Move: "Verplaatsen",
+  "Moving {n} of {all}…": "Verplaatsen: {n} van {all}…",
+  "1 photo moved.": "1 foto verplaatst.",
+  "{n} photos moved.": "{n} foto's verplaatst.",
   Make: "Maken",
   "Delete this folder": "Verwijder deze map",
   "Delete “{name}” and everything in it from Dropbox? Dropbox keeps deleted files for a while, so you can still restore them there.":

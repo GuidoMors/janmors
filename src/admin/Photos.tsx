@@ -1,4 +1,4 @@
-// The photos in Dropbox: folders, uploading, titles.
+// The photos in Dropbox: folders, moving, uploading, titles.
 import { useEffect, useState } from "react";
 import { photoSrc } from "../../shared/show";
 import { api } from "../api";
@@ -13,7 +13,10 @@ export default function Photos() {
   const [naming, setNaming] = useState(false),
     [name, setName] = useState(""),
     [ask, setAsk] = useState<"" | "folder" | "photo">(""),
-    [busy, setBusy] = useState("");
+    [busy, setBusy] = useState(""),
+    // photos chosen to move together; null when choosing one at a time
+    [many, setMany] = useState<Set<string> | null>(null),
+    [over, setOver] = useState("");
   const here = folders.find((f) => f.id === dir),
     list = photos.filter((p) => dir === "*" || p.folder === dir),
     photo = list.find((p) => p.id === sel);
@@ -27,7 +30,33 @@ export default function Photos() {
     setSel("");
     setAsk("");
     setMax(120);
+    setMany(null);
   };
+
+  const move = async (ids: string[], folder: string) => {
+    let done = 0;
+    const ok = await attempt(async () => {
+      for (let i = 0; i < ids.length; i += 25) {
+        setBusy(t("Moving {n} of {all}…", { n: i + 1, all: ids.length }));
+        done += (await api.movePhotos(ids.slice(i, i + 25), folder)).moved;
+      }
+    });
+    setBusy("");
+    await refresh();
+    if (ok) {
+      say(t(done === 1 ? "1 photo moved." : "{n} photos moved.", { n: done }));
+      setMany(null);
+      setSel("");
+    }
+  };
+  const pick = (id: string) => {
+    if (!many) return setSel(id);
+    const next = new Set(many);
+    if (!next.delete(id)) next.add(id);
+    setMany(next);
+  };
+  /** dragging a chosen photo takes the other chosen ones along */
+  const dragged = (id: string) => (many?.has(id) ? [...many] : [id]);
 
   const upload = async (files: File[]) => {
     let good = 0;
@@ -70,17 +99,27 @@ export default function Photos() {
     <>
       <header>
         <h1>{here ? here.path.slice(1) : t("All photos")}</h1>
+        <button
+          className="b line"
+          aria-pressed={!!many}
+          onClick={() => {
+            setMany(many ? null : new Set(sel ? [sel] : []));
+            setSel("");
+          }}
+        >
+          {t(many ? "Stop choosing" : "Choose several")}
+        </button>
+        <button
+          className="b line"
+          onClick={() => {
+            setNaming(!naming);
+            setName("");
+          }}
+        >
+          {t("New folder")}
+        </button>
         {isAdmin && (
           <>
-            <button
-              className="b line"
-              onClick={() => {
-                setNaming(!naming);
-                setName("");
-              }}
-            >
-              {t("New folder")}
-            </button>
             <label className="b red" aria-disabled={!!busy}>
               {busy || t("Upload to Dropbox")}
               <input
@@ -98,11 +137,29 @@ export default function Photos() {
           </>
         )}
       </header>
-      {!isAdmin && <p>{t("Paint on a photo, or put it in a gallery. Only admins can change what is in Dropbox.")}</p>}
+      {!isAdmin && <p>{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>}
       <div className="cols">
         <section aria-label={t("Folders")} className="folders">
           {[{ id: "*", path: "/" + t("All photos") }, ...folders].map((f) => (
-            <button key={f.id} aria-pressed={f.id === dir} onClick={() => open(f.id)} style={{ paddingLeft: 12 + 14 * (f.path.split("/").length - 2) }}>
+            <button
+              key={f.id}
+              aria-pressed={f.id === dir}
+              onClick={() => open(f.id)}
+              className={over === f.id ? "drop" : ""}
+              onDragOver={(e) => {
+                if (f.id === "*" || !e.dataTransfer.types.includes("text/x-photos")) return;
+                e.preventDefault();
+                setOver(f.id);
+              }}
+              onDragLeave={() => setOver("")}
+              onDrop={(e) => {
+                e.preventDefault();
+                setOver("");
+                const ids = JSON.parse(e.dataTransfer.getData("text/x-photos") || "[]");
+                if (f.id !== "*" && ids.length) void move(ids, f.id);
+              }}
+              style={{ paddingLeft: 12 + 14 * (f.path.split("/").length - 2) }}
+            >
               <svg aria-hidden="true" width="22" height="18" viewBox="0 0 22 18">
                 <path d="M1 3a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill={f.id === dir ? "#ffd200" : "#7a9fb0"} />
               </svg>
@@ -116,13 +173,14 @@ export default function Photos() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void attempt(async () => {
-                  const f = await api.makeFolder(name);
+                  const f = await api.makeFolder(name, dir === "*" ? "" : dir);
                   await refresh();
                   setNaming(false);
                   open(f.id);
                 });
               }}
             >
+              {here && <small className="folders-in">{t("Inside “{name}”", { name: here.path.split("/").pop()! })}</small>}
               <input autoFocus required aria-label={t("Folder name")} placeholder={t("Folder name")} value={name} onChange={(e) => setName(e.target.value)} />
               <button className="b blue">{t("Make")}</button>
             </form>
@@ -153,7 +211,16 @@ export default function Photos() {
         <section aria-label={t("Photos")} className="photos">
           {!list.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
           {list.slice(0, max).map((p) => (
-            <button key={p.id} aria-pressed={p.id === sel} onClick={() => setSel(p.id)}>
+            <button
+              key={p.id}
+              aria-pressed={many ? many.has(p.id) : p.id === sel}
+              onClick={() => pick(p.id)}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(p.id)));
+                e.dataTransfer.effectAllowed = "move";
+              }}
+            >
               <img loading="lazy" alt="" src={photoSrc(p, "s")} />
               <span>{p.title}</span>
             </button>
@@ -164,7 +231,17 @@ export default function Photos() {
             </button>
           )}
         </section>
-        {photo && (
+        {many && (
+          <section aria-label={t("Chosen photos")} className="chosen">
+            <strong>{t(many.size === 1 ? "1 photo chosen" : "{n} photos chosen", { n: many.size })}</strong>
+            <p>{t("Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.")}</p>
+            <MoveTo ids={[...many]} busy={busy} onMove={move} />
+            <button className="b line" onClick={() => setMany(null)}>
+              {t("Stop choosing")}
+            </button>
+          </section>
+        )}
+        {photo && !many && (
           <section aria-label={t("Selected photo")} className="chosen">
             <img alt={photo.title} src={photoSrc(photo, "m")} />
             <button className="chosen-close" aria-label={t("Close")} onClick={() => setSel("")}>
@@ -192,6 +269,7 @@ export default function Photos() {
             <Link to={`/admin/galleries?add=${photo.id}`} className="b line">
               {t("Put in a gallery")}
             </Link>
+            <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
             {isAdmin && ask !== "photo" && (
               <button className="danger" onClick={() => setAsk("photo")}>
                 {t("Delete photo")}
@@ -216,5 +294,34 @@ export default function Photos() {
         )}
       </div>
     </>
+  );
+}
+
+/** A choice of folder and a button that moves the photos there */
+function MoveTo({ ids, from, busy, onMove }: { ids: string[]; from?: string; busy: string; onMove: (ids: string[], folder: string) => void }) {
+  const { t, folders } = useAdmin(),
+    [to, setTo] = useState("-");
+  return (
+    <label>
+      {t("Move to")}
+      <span className="row">
+        <select value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="-" disabled>
+            {t("Choose a folder")}
+          </option>
+          <option value="" disabled={from === ""}>
+            {t("The top of Dropbox")}
+          </option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id} disabled={f.id === from}>
+              {f.path.slice(1)}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="b blue" disabled={to === "-" || !ids.length || !!busy} onClick={() => onMove(ids, to)}>
+          {busy || t("Move")}
+        </button>
+      </span>
+    </label>
   );
 }

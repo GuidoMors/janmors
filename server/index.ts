@@ -247,9 +247,16 @@ app.delete("/api/photos/:id", async (c) => {
   await photos.removePhoto(c.env, c.req.param("id"));
   return c.json({});
 });
+// everyone who is logged in may make folders and move photos; deleting is for admins
 app.post("/api/folders", async (c) => {
-  admin(c);
-  return c.json(await photos.makeFolder(c.env, (await body(c)).name));
+  someone(c);
+  const b = await body(c);
+  return c.json(await photos.makeFolder(c.env, b.name, b.parent));
+});
+app.post("/api/photos/move", async (c) => {
+  someone(c);
+  const b = await body(c);
+  return c.json(await photos.move(c.env, b.ids, b.folder));
 });
 app.delete("/api/folders", async (c) => {
   admin(c);

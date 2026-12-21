@@ -63,7 +63,7 @@ It asks for an email address, a name and a password. The same command also gives
 1. Go to <https://www.dropbox.com/developers/apps> and choose **Create app**: *Scoped access*, then *App folder*. The site can then only reach its own folder, `Apps/<name of the app>`.
 2. On the **Permissions** tab, tick `account_info.read`, `files.metadata.read`, `files.content.read` and `files.content.write`, and press **Submit**. Do this before connecting; otherwise you have to connect again.
 3. On the **Settings** tab, under **Redirect URIs**, add `https://<your site>/api/dropbox/callback`. Add one for every address you use to connect. The Settings page of the site shows the exact address.
-4. Give the site the app key and app secret: in the Cloudflare dashboard under **janmors > Settings > Variables and Secrets**, both of type **Secret**, or with:
+4. Give the site the app key and app secret: in the Cloudflare dashboard under **janmors > Settings > Variables and Secrets**, both of type **Secret**, or with the commands below. Type **Text** also works, but a value of type Secret is stored encrypted and never shown again.
 
    ```
    npx wrangler secret put DROPBOX_KEY

@@ -10,4 +10,6 @@
   ],
   "triggers": { "crons": ["*/30 * * * *"] },
   "observability": { "enabled": true },
+  // keep variables that were added in the Cloudflare dashboard: without this, every deploy removes them
+  "keep_vars": true,
 }

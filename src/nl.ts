@@ -7,6 +7,7 @@ export const nl: Record<string, string> = {
   "Open the gallery {name}": "Open de galerij {name}",
   "Tap a circled part to see what is there": "Tik op een omcirkeld deel om te zien wat daar is",
   "Tap a doorway to walk on": "Tik op een doorgang om verder te lopen",
+  "The photo is slow to come. Tap again.": "De foto laat op zich wachten. Tik nog eens.",
   "Turn around, there is more behind you": "Draai je om, achter je is nog meer",
   "Tap the painted door to go inside": "Tik op de beschilderde deur om naar binnen te gaan",
   "It is dark, but the door is open": "Het is donker, maar de deur is open",

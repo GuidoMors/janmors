@@ -54,11 +54,14 @@ export default function Loodsloper() {
     [move, setMove] = useState<{ to: string; from?: number[]; back?: boolean } | null>(null);
   const [hover, setHover] = useState(-1),
     [idle, setIdle] = useState(false),
-    [loading, setLoading] = useState(false);
+    [loading, setLoading] = useState(false),
+    [late, setLate] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     A = useRef<HTMLDivElement>(null),
     B = useRef<HTMLDivElement>(null);
+  // busy: a walk is moving on screen. tries: counts taps, so only the latest one walks while photos load
   const busy = useRef(false),
+    tries = useRef(0),
     timer = useRef(0);
 
   useEffect(() => {
@@ -98,13 +101,18 @@ export default function Loodsloper() {
   // ---- walking
   const walk = async (to: string, from?: number[], back?: boolean) => {
     if (busy.current) return;
-    busy.current = true;
+    const mine = ++tries.current;
     poke();
     setHover(-1);
+    setLate(false);
     const slow = setTimeout(() => setLoading(true), 400);
-    await ready(src(to));
+    // a photo that does not come must not lock the walk: another tap takes over, and after a while we stop waiting
+    const came = await ready(src(to));
     clearTimeout(slow);
+    if (mine !== tries.current || busy.current) return;
     setLoading(false);
+    if (!came) return setLate(true);
+    busy.current = true;
     if (reduced()) {
       setNow(to);
       busy.current = false;
@@ -152,6 +160,9 @@ export default function Loodsloper() {
     list[0].onfinish = () => {
       setNow(move.to);
       setMove(null);
+      busy.current = false;
+    };
+    list[0].oncancel = () => {
       busy.current = false;
     };
     return () => list.forEach((a) => a.cancel());
@@ -240,8 +251,8 @@ export default function Loodsloper() {
             </div>
           )}
         </div>
-        <div role="status" className={show ? "walk-hint on" : "walk-hint"}>
-          {show ? t(hint) : loading ? <span className="walk-dots" aria-label={t("One moment…")} /> : ""}
+        <div role="status" className={show || (late && !loading) ? "walk-hint on" : "walk-hint"}>
+          {show ? t(hint) : loading ? <span className="walk-dots" aria-label={t("One moment…")} /> : late ? t("The photo is slow to come. Tap again.") : ""}
         </div>
         <div className="walk-buttons">
           <button onClick={home} aria-label={t("Back to the start")} title={t("Back to the start")}>
@@ -286,11 +297,16 @@ export default function Loodsloper() {
 }
 
 const flip = (view: string) => (view.endsWith("-main") ? view.replace(/-main$/, "-reverse") : view.replace(/-reverse$/, "-main"));
-async function ready(src: string) {
+/** true when the photo is there (or failed, then the walk goes on without it); false when it took too long */
+async function ready(src: string, wait = 8000) {
   const m = new Image();
   m.src = src;
-  await m.decode().catch(() => {});
+  let stop = 0;
+  const came = await Promise.race([m.decode().then(OK, OK), new Promise<boolean>((r) => (stop = window.setTimeout(r, wait, false)))]);
+  clearTimeout(stop);
+  return came;
 }
+const OK = () => true;
 
 /** The photo covers the screen. What does not fit can be dragged into view; it starts with the first doorway in the middle. */
 function usePan(root: React.RefObject<HTMLElement | null>, view: string) {

@@ -1,12 +1,12 @@
 // The photos in Dropbox: folders, moving, uploading, titles.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { photoSrc } from "../../shared/show";
 import { api } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
 import { forUpload } from "./picture";
 
 export default function Photos() {
-  const { t, isAdmin, photos, folders, refresh, state, attempt, say } = useAdmin();
+  const { t, isAdmin, photos, folders, refresh, adjust, state, attempt, say } = useAdmin();
   const [dir, setDir] = useState("*"),
     [sel, setSel] = useState(""),
     [max, setMax] = useState(120);
@@ -56,27 +56,54 @@ export default function Photos() {
   /** where a folder may go: into any other folder, but not to the top, into itself, or where it already is */
   const canTake = (to: string, id: string) => !!id && to !== "*" && to !== id && !to.startsWith(id + "/") && id.slice(0, id.lastIndexOf("/")) !== to;
   const top = (id: string) => id.lastIndexOf("/") === 0;
-  const moveFolder = (id: string, to: string) =>
-    attempt(async () => {
-      const r = await api.moveFolder(id, to);
-      await refresh();
-      open(r.id);
-      say(t("Folder moved."));
+  /**
+   * Moves show at once; Dropbox does them in the background, one after another, so the next move can start straight away.
+   * When one fails the list is read again, so it shows what is really there.
+   */
+  const queue = useRef(Promise.resolve()),
+    [pending, setPending] = useState(0);
+  const later = (work: () => Promise<unknown>) => {
+    setPending((n) => n + 1);
+    queue.current = queue.current.then(async () => {
+      if (!(await attempt(work))) await refresh();
+      setPending((n) => n - 1);
     });
-  const move = async (ids: string[], folder: string) => {
-    let done = 0;
-    const ok = await attempt(async () => {
-      for (let i = 0; i < ids.length; i += 25) {
-        setBusy(t("Moving {n} of {all}…", { n: i + 1, all: ids.length }));
-        done += (await api.movePhotos(ids.slice(i, i + 25), folder)).moved;
-      }
-    });
-    setBusy("");
-    await refresh();
-    if (ok) {
-      say(t(done === 1 ? "1 photo moved." : "{n} photos moved.", { n: done }));
-      setMany(null);
-      setSel("");
+  };
+  useEffect(() => {
+    if (!pending) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", stay);
+    return () => removeEventListener("beforeunload", stay);
+  }, [pending]);
+  const moveFolder = (id: string, to: string) => {
+    const name = folders
+        .find((f) => f.id === id)!
+        .path.split("/")
+        .pop()!,
+      dest = folders.find((f) => f.id === to)!,
+      nid = `${to}/${name.toLowerCase()}`,
+      npath = `${dest.path}/${name}`,
+      under = (x: string) => x === id || x.startsWith(id + "/");
+    adjust((l) => ({
+      photos: l.photos.map((p) => (under(p.folder) ? { ...p, folder: nid + p.folder.slice(id.length) } : p)),
+      folders: l.folders
+        .map((f) => (under(f.id) ? { id: nid + f.id.slice(id.length), path: npath + f.path.slice(id.length) } : f))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    }));
+    if (under(dir)) setDir(nid + dir.slice(id.length));
+    setMoving(false);
+    say(t("Folder moved."));
+    later(() => api.moveFolder(id, to));
+  };
+  const move = (ids: string[], folder: string) => {
+    const chosen = new Set(ids);
+    adjust((l) => ({ ...l, photos: l.photos.map((p) => (chosen.has(p.id) ? { ...p, folder } : p)) }));
+    say(t(ids.length === 1 ? "1 photo moved." : "{n} photos moved.", { n: ids.length }));
+    setMany(null);
+    setSel("");
+    for (let i = 0; i < ids.length; i += 25) {
+      const part = ids.slice(i, i + 25);
+      later(() => api.movePhotos(part, folder));
     }
   };
   const remove = async (ids: string[]) => {
@@ -145,6 +172,11 @@ export default function Photos() {
     <>
       <header>
         <h1>{here ? here.path.slice(1) : t("All photos")}</h1>
+        {pending > 0 && (
+          <small className="photos-busy" role="status">
+            {t("Busy in Dropbox…")}
+          </small>
+        )}
       </header>
       {!isAdmin && <p>{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>}
       <div className="cols">

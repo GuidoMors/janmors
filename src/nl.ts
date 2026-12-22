@@ -119,7 +119,6 @@ export const nl: Record<string, string> = {
   "Choose a folder": "Kies een map",
   "The top of Dropbox": "Bovenaan in Dropbox",
   Move: "Verplaatsen",
-  "Moving {n} of {all}…": "Verplaatsen: {n} van {all}…",
   "1 photo moved.": "1 foto verplaatst.",
   "{n} photos moved.": "{n} foto's verplaatst.",
   Make: "Maken",
@@ -416,4 +415,5 @@ export const nl: Record<string, string> = {
   "Choose a folder first: the new folder goes inside it.": "Kies eerst een map: de nieuwe map komt daarin.",
   "Move this folder": "Deze map verplaatsen",
   "Folder moved.": "Map verplaatst.",
+  "Busy in Dropbox…": "Bezig in Dropbox…",
 };

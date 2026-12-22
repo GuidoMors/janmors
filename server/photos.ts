@@ -42,10 +42,23 @@ export async function sync(env: Env): Promise<{ more: boolean; changed: boolean 
     }
   } else page = await dropbox.call<Page>(env, "files/list_folder", { path: "", recursive: true, include_deleted: false, limit: 1000 });
 
-  const here = new Set(page.entries.filter((e) => e[".tag"] !== "deleted").map((e) => e.path_lower));
-  const gone = page.entries.filter((e) => e[".tag"] === "deleted" && !here.has(e.path_lower)).map((e) => e.path_lower);
-  const files = page.entries.filter((e) => e[".tag"] === "file" && IMAGE.test(e.name)),
-    folders = page.entries.filter((e) => e[".tag"] === "folder");
+  // a path or a file can change more than once in one page (a folder moved twice): only its last state counts
+  const last = new Map<string, Entry>();
+  for (const e of page.entries) {
+    last.delete(e.path_lower);
+    last.set(e.path_lower, e);
+  }
+  const newest = new Map<string, Entry>();
+  for (const e of last.values())
+    if (e[".tag"] !== "deleted") {
+      newest.delete(e.id);
+      newest.set(e.id, e);
+    }
+  const entries = [...last.values()].filter((e) => e[".tag"] === "deleted" || newest.get(e.id) === e);
+  const here = new Set(entries.filter((e) => e[".tag"] !== "deleted").map((e) => e.path_lower));
+  const gone = entries.filter((e) => e[".tag"] === "deleted" && !here.has(e.path_lower)).map((e) => e.path_lower);
+  const files = entries.filter((e) => e[".tag"] === "file" && IMAGE.test(e.name)),
+    folders = entries.filter((e) => e[".tag"] === "folder");
   const work: D1PreparedStatement[] = [];
   if (!state.cursor) work.push(env.DB.prepare("DELETE FROM folders"), env.DB.prepare("UPDATE photos SET path_lower = '?' || id")); // a fresh start: whatever does not come back is gone
   work.push(

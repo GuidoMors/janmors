@@ -168,6 +168,15 @@ test("uploading, folders and deleting", async () => {
   await syncAll();
   assert.equal((await byTitle("inside")).id, inside.id, "the same photo, so galleries keep it");
   assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
+  // two moves before Dropbox is read again leave no folder behind
+  await user.post("/api/folders/move", { id: "/paintings/binnen", to: "/empty" });
+  await user.post("/api/folders/move", { id: "/empty/binnen", to: "/paintings" });
+  await syncAll();
+  assert.deepEqual(
+    (await admin.get("/api/photos")).data.folders.filter((f) => f.id.endsWith("/binnen")).map((f) => f.id),
+    ["/paintings/binnen"],
+  );
+  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
   for (const [id, to] of [
     ["/paintings", "/empty"],
     ["/paintings/binnen", ""],

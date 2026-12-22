@@ -24,6 +24,8 @@ interface Shared {
   folders: Folder[];
   /** reads the photo list again, after looking for changes in Dropbox when `sync` is true */
   refresh: (sync?: boolean) => Promise<void>;
+  /** changes the list here at once, before Dropbox has done it, so moving feels instant */
+  adjust: (change: (list: { photos: Photo[]; folders: Folder[] }) => { photos: Photo[]; folders: Folder[] }) => void;
   /** 'loading' until the first list is there */
   state: "loading" | "ready" | "no-dropbox";
   /** runs something and shows its error, if any; true when it went well */
@@ -181,7 +183,7 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
   }, [path]);
 
   const shared = useMemo<Shared>(
-    () => ({ t, me, isAdmin, setMe, ...list, refresh, state, attempt, say }),
+    () => ({ t, me, isAdmin, setMe, ...list, refresh, adjust: setList, state, attempt, say }),
     [t, me, isAdmin, setMe, list, refresh, state, attempt, say],
   );
   const pages = PAGES.filter((p) => isAdmin || !p.admin),

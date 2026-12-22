@@ -730,6 +730,24 @@ input[type="file"] {
 .chosen .danger {
   text-align: center;
 }
+.chosen-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chosen .chosen-tools .b {
+  flex: 1 1 auto;
+}
+.chosen-hint {
+  color: #5d6468;
+}
+.folders-tools {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .chosen-close {
   display: none;
 }
@@ -760,11 +778,26 @@ input[type="file"] {
   .chosen img {
     max-height: 110px;
   }
+  .chosen-hint {
+    display: none;
+  }
+  .chosen-tools {
+    flex-wrap: nowrap;
+  }
+  .chosen .chosen-tools .b {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 10px;
+    text-align: center;
+    line-height: 1.15;
+  }
+  /* room for the panel below the last photos */
+  .admin .photos {
+    padding-bottom: 110px;
+  }
   .chosen-close {
     display: block;
-    position: absolute;
-    right: 8px;
-    top: 8px;
+    flex: 0 0 44px;
     width: 44px;
     height: 44px;
     border: 0;

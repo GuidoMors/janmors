@@ -12,7 +12,7 @@ export default function Photos() {
     [max, setMax] = useState(120);
   const [naming, setNaming] = useState(false),
     [name, setName] = useState(""),
-    [ask, setAsk] = useState<"" | "folder" | "photo">(""),
+    [ask, setAsk] = useState<"" | "folder" | "photo" | "many">(""),
     [busy, setBusy] = useState(""),
     // photos chosen to move together; null when choosing one at a time
     [many, setMany] = useState<Set<string> | null>(null),
@@ -48,6 +48,22 @@ export default function Photos() {
       setMany(null);
       setSel("");
     }
+  };
+  const remove = async (ids: string[]) => {
+    let done = 0;
+    setAsk("");
+    await attempt(async () => {
+      for (const id of ids) {
+        setBusy(t("Deleting {n} of {all}…", { n: done + 1, all: ids.length }));
+        await api.deletePhoto(id);
+        done++;
+      }
+    });
+    setBusy("");
+    await refresh();
+    if (done) say(t(done === 1 ? "1 photo deleted." : "{n} photos deleted.", { n: done }));
+    if (done === ids.length) setMany(null);
+    else setMany(new Set(ids.slice(done)));
   };
   const pick = (id: string) => {
     if (!many) return setSel(id);
@@ -99,43 +115,6 @@ export default function Photos() {
     <>
       <header>
         <h1>{here ? here.path.slice(1) : t("All photos")}</h1>
-        <button
-          className="b line"
-          aria-pressed={!!many}
-          onClick={() => {
-            setMany(many ? null : new Set(sel ? [sel] : []));
-            setSel("");
-          }}
-        >
-          {t(many ? "Stop choosing" : "Choose several")}
-        </button>
-        <button
-          className="b line"
-          onClick={() => {
-            setNaming(!naming);
-            setName("");
-          }}
-        >
-          {t("New folder")}
-        </button>
-        {isAdmin && (
-          <>
-            <label className="b red" aria-disabled={!!busy}>
-              {busy || t("Upload to Dropbox")}
-              <input
-                type="file"
-                accept="image/*,.heic"
-                multiple
-                disabled={!!busy}
-                onChange={(e) => {
-                  const f = [...e.target.files!];
-                  e.target.value = "";
-                  void upload(f);
-                }}
-              />
-            </label>
-          </>
-        )}
       </header>
       {!isAdmin && <p>{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>}
       <div className="cols">
@@ -185,11 +164,23 @@ export default function Photos() {
               <button className="b blue">{t("Make")}</button>
             </form>
           )}
-          {isAdmin && here && ask !== "folder" && (
-            <button className="danger" onClick={() => setAsk("folder")}>
-              {t("Delete this folder")}
+          <div className="folders-tools">
+            <button
+              className="b line"
+              aria-pressed={naming}
+              onClick={() => {
+                setNaming(!naming);
+                setName("");
+              }}
+            >
+              {t("New folder")}
             </button>
-          )}
+            {isAdmin && here && ask !== "folder" && (
+              <button className="danger" onClick={() => setAsk("folder")}>
+                {t("Delete this folder")}
+              </button>
+            )}
+          </div>
           {here && ask === "folder" && (
             <Sure
               question={t("Delete “{name}” and everything in it from Dropbox? Dropbox keeps deleted files for a while, so you can still restore them there.", {
@@ -231,67 +222,117 @@ export default function Photos() {
             </button>
           )}
         </section>
-        {many && (
-          <section aria-label={t("Chosen photos")} className="chosen">
-            <strong>{t(many.size === 1 ? "1 photo chosen" : "{n} photos chosen", { n: many.size })}</strong>
-            <p>{t("Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.")}</p>
-            <MoveTo ids={[...many]} busy={busy} onMove={move} />
-            <button className="b line" onClick={() => setMany(null)}>
-              {t("Stop choosing")}
+        <section aria-label={t(many ? "Chosen photos" : photo ? "Selected photo" : "Photo tools")} className={"chosen" + (many || photo ? "" : " empty")}>
+          <div className="chosen-tools">
+            <button
+              className="b line"
+              aria-pressed={!!many}
+              onClick={() => {
+                setMany(many ? null : new Set(sel ? [sel] : []));
+                setSel("");
+                setAsk("");
+              }}
+            >
+              {t(many ? "Stop choosing" : "Choose several")}
             </button>
-          </section>
-        )}
-        {photo && !many && (
-          <section aria-label={t("Selected photo")} className="chosen">
-            <img alt={photo.title} src={photoSrc(photo, "m")} />
-            <button className="chosen-close" aria-label={t("Close")} onClick={() => setSel("")}>
-              ×
-            </button>
-            {isAdmin ? (
-              <label>
-                {t("Title")}
+            {isAdmin && (
+              <label className="b red" aria-disabled={!!busy}>
+                {busy || t("Upload to Dropbox")}
                 <input
-                  value={title}
-                  maxLength={160}
-                  onChange={(e) => setTitle(e.target.value)}
-                  onBlur={rename}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
+                  type="file"
+                  accept="image/*,.heic"
+                  multiple
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    const f = [...e.target.files!];
+                    e.target.value = "";
+                    void upload(f);
                   }}
                 />
               </label>
-            ) : (
-              <strong>{photo.title}</strong>
             )}
-            <Link to={`/admin/paint?photo=${photo.id}`} className="b blue">
-              {t("Paint on it")}
-            </Link>
-            <Link to={`/admin/galleries?add=${photo.id}`} className="b line">
-              {t("Put in a gallery")}
-            </Link>
-            <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
-            {isAdmin && ask !== "photo" && (
-              <button className="danger" onClick={() => setAsk("photo")}>
-                {t("Delete photo")}
+            {photo && !many && (
+              <button className="chosen-close" aria-label={t("Close")} onClick={() => setSel("")}>
+                ×
               </button>
             )}
-            {ask === "photo" && (
-              <Sure
-                question={t("Delete “{name}” from Dropbox? It also disappears from galleries.", { name: photo.title })}
-                yes={t("Delete photo")}
-                no={t("Keep photo")}
-                onNo={() => setAsk("")}
-                onYes={() =>
-                  void attempt(async () => {
-                    await api.deletePhoto(photo.id);
-                    setSel("");
-                    await refresh();
-                  })
-                }
-              />
-            )}
-          </section>
-        )}
+          </div>
+          {!many && !photo && <p className="chosen-hint">{t("Tap a photo to see it here.")}</p>}
+          {many && (
+            <>
+              <strong>{t(many.size === 1 ? "1 photo chosen" : "{n} photos chosen", { n: many.size })}</strong>
+              <p>{t("Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.")}</p>
+              <MoveTo ids={[...many]} busy={busy} onMove={move} />
+              {isAdmin && ask !== "many" && (
+                <button className="danger" disabled={!many.size || !!busy} onClick={() => setAsk("many")}>
+                  {busy || t("Delete chosen photos")}
+                </button>
+              )}
+              {ask === "many" && (
+                <Sure
+                  question={t(
+                    many.size === 1
+                      ? "Delete the chosen photo from Dropbox? It also disappears from galleries."
+                      : "Delete these {n} photos from Dropbox? They also disappear from galleries.",
+                    { n: many.size },
+                  )}
+                  yes={t("Delete")}
+                  no={t("Keep")}
+                  onNo={() => setAsk("")}
+                  onYes={() => void remove([...many])}
+                />
+              )}
+            </>
+          )}
+          {photo && !many && (
+            <>
+              <img alt={photo.title} src={photoSrc(photo, "m")} />
+              {isAdmin ? (
+                <label>
+                  {t("Title")}
+                  <input
+                    value={title}
+                    maxLength={160}
+                    onChange={(e) => setTitle(e.target.value)}
+                    onBlur={rename}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                  />
+                </label>
+              ) : (
+                <strong>{photo.title}</strong>
+              )}
+              <Link to={`/admin/paint?photo=${photo.id}`} className="b blue">
+                {t("Paint on it")}
+              </Link>
+              <Link to={`/admin/galleries?add=${photo.id}`} className="b line">
+                {t("Put in a gallery")}
+              </Link>
+              <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
+              {isAdmin && ask !== "photo" && (
+                <button className="danger" onClick={() => setAsk("photo")}>
+                  {t("Delete photo")}
+                </button>
+              )}
+              {ask === "photo" && (
+                <Sure
+                  question={t("Delete “{name}” from Dropbox? It also disappears from galleries.", { name: photo.title })}
+                  yes={t("Delete photo")}
+                  no={t("Keep photo")}
+                  onNo={() => setAsk("")}
+                  onYes={() =>
+                    void attempt(async () => {
+                      await api.deletePhoto(photo.id);
+                      setSel("");
+                      await refresh();
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+        </section>
       </div>
     </>
   );

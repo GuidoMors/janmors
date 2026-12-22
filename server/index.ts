@@ -316,13 +316,13 @@ app.put("/api/rooms/:key/openings", async (c) => {
   return c.json({});
 });
 
-// the map of the loods on the Loodsloper page
+// the map of the loods on the Loodsloper page: everyone who is logged in sees it, only admins change it
 app.get("/api/map", async (c) => {
   someone(c);
   return c.json(await map.get(c.env));
 });
 app.put("/api/map", async (c) => {
-  someone(c);
+  admin(c);
   const b = await body(c);
   return c.json(await map.save(c.env, b.map, b.version));
 });

@@ -12,7 +12,7 @@ const KIND_NAMES: Record<Kind, string> = { room: "Room", stairs: "Stairs", void:
 const SIDES = ["main", "reverse"] as const;
 
 export default function Rooms() {
-  const { t, attempt } = useAdmin();
+  const { t, attempt, isAdmin } = useAdmin();
   const [painted, setPainted] = useState<Record<string, Painted>>({}),
     [openings, setOpenings] = useState<Opening[]>([]),
     [galleries, setGalleries] = useState<Gallery[]>([]),
@@ -151,9 +151,11 @@ export default function Rooms() {
                 </div>
               )}
             </div>
-            <button className="b line" onClick={edit}>
-              {t("Change the map")}
-            </button>
+            {isAdmin && (
+              <button className="b line" onClick={edit}>
+                {t("Change the map")}
+              </button>
+            )}
           </>
         )}
       </header>

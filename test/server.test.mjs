@@ -296,7 +296,9 @@ test("the map of the loods is saved whole, and nobody overwrites someone else", 
   };
   assert.equal((await guest.get("/api/map")).status, 401);
   assert.deepEqual((await user.get("/api/map")).data, { map: null, version: 0 });
-  const first = await user.put("/api/map", { map, version: 0 });
+  // users see the map, but only admins change it
+  assert.equal((await user.put("/api/map", { map, version: 0 })).status, 403);
+  const first = await admin.put("/api/map", { map, version: 0 });
   assert.equal(first.status, 200);
   const got = (await admin.get("/api/map")).data;
   assert.equal(got.version, first.data.version);

@@ -416,6 +416,49 @@ test("Loodsloper: painted rooms and places that open a gallery", async () => {
   assert.equal((await guest.get("/api/show/gallery-main")).status, 404);
 });
 
+test("photos as Dropbox has them: changes, names, versions", async () => {
+  // the database keeps no list of photos
+  const tables = site.sql("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name);
+  assert.ok(!tables.includes("photos") && !tables.includes("folders"), tables.join());
+  // only what changed comes, and only photos
+  await listAll(user);
+  box.put("/Paintings/later.jpg");
+  box.put("/Paintings/later.txt");
+  box.remove("/Many more/x1.jpg");
+  const { last } = await listAll(user);
+  assert.deepEqual(
+    last.map((e) => [e.t, e.p]),
+    [
+      ["f", "/Paintings/later.jpg"],
+      ["x", "/many more/x1.jpg"],
+    ],
+  );
+  // a photo changed in Dropbox: its pictures show the new version, also at the address a gallery saved before
+  const sea = await byTitle("wide sea"),
+    old = await signed(sea, "m");
+  box.put("/Paintings/wide sea.jpg");
+  const sea2 = await byTitle("wide sea");
+  assert.equal(sea2.id, sea.id);
+  assert.notEqual(sea2.rev, sea.rev);
+  assert.equal((await guest.get(await signed(sea2, "m"))).status, 200);
+  assert.equal((await guest.get(old)).status, 200);
+  // a painted room picks up the version Dropbox has now
+  assert.equal((await user.put("/api/rooms/begin-main", { photo: sea.id })).status, 200);
+  assert.equal((await user.get("/api/rooms")).data.painted["begin-main"].rev, sea2.rev);
+  // the same title again changes nothing; a photo that is gone cannot get one
+  const before = [...box.files.keys()].sort().join();
+  assert.equal((await admin.patch(`/api/photos/${sea.id}`, { title: "wide sea" })).data.title, "wide sea");
+  assert.equal([...box.files.keys()].sort().join(), before);
+  assert.equal((await admin.patch("/api/photos/nothing", { title: "x" })).status, 404);
+  assert.equal((await admin.patch(`/api/photos/${sea.id}`, { title: " / " })).status, 400);
+  // a second painting with the same title gets its own name
+  const p = await user.post(`/api/paintings?title=${encodeURIComponent("Sea (painted)")}`, tinyJpeg(480, 320));
+  assert.equal(p.data.photo.title, "Sea (painted) (2)");
+  // everyone who is logged in signs with the same key; visitors get none
+  assert.equal((await user.get("/api/me")).data.key, (await admin.get("/api/me")).data.key);
+  assert.match((await admin.get("/api/me")).data.key, /^[0-9a-f]{64}$/);
+});
+
 test("passwords and accounts", async () => {
   const me = (await admin.get("/api/me")).data.user,
     sam = (await admin.get("/api/users")).data.users.find((u) => u.name === "Sam");
@@ -439,10 +482,15 @@ test("passwords and accounts", async () => {
   assert.equal((await admin.get("/api/me")).data.user, null);
 });
 
-test("the timer runs, and guessing passwords stops", async () => {
+test("the timer gives files the titles given on the site before, and guessing passwords stops", async () => {
+  await admin.post("/api/login", { email: ADMIN.email, password: "my newest password" });
+  // titles from before titles were file names wait in titles_todo
+  const face = await byTitle("Yellow face");
+  site.sql(`INSERT INTO titles_todo VALUES ('${face.id}', 'Face: in yellow'), ('gone-photo', 'Nothing')`);
   const ran = await fetch(`${site.url}/cdn-cgi/handler/scheduled?cron=*/30+*+*+*+*`);
   assert.equal(await ran.text(), "ok");
-  await admin.post("/api/login", { email: ADMIN.email, password: "my newest password" });
+  assert.ok(box.files.has("/empty/face in yellow.png"), [...box.files.keys()].filter((k) => k.includes("face")).join());
+  assert.deepEqual(site.sql("SELECT * FROM titles_todo"), [], "done, and a photo that is gone is forgotten too");
   assert.equal((await admin.del("/api/dropbox")).status, 200);
   assert.equal((await admin.get("/api/dropbox")).data.connected, false);
   let last;

@@ -70,7 +70,21 @@ export async function startSite(dropboxUrl, port) {
       /* Windows may hold on to a file */
     }
   };
-  return { url, stop, log: () => log };
+  /** runs SQL on the site's database, as the site sees it */
+  const sql = (command) => {
+    const r = spawnSync(
+      process.execPath,
+      [wrangler, "d1", "execute", "janmors", "--local", "--persist-to", store, "-c", join(root, "wrangler.jsonc"), "--json", "--command", command],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, CI: "1" },
+      },
+    );
+    if (r.status) throw new Error(r.stdout + r.stderr);
+    return JSON.parse(r.stdout)[0].results;
+  };
+  return { url, stop, sql, log: () => log };
 }
 
 /** A browser without the browser: keeps cookies and sends JSON. */

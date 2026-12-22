@@ -498,6 +498,40 @@ test("the timer gives files the titles given on the site before, and guessing pa
   assert.equal(last, 429);
 });
 
+test("without the database, visitors get the last good version and admins hear why", async () => {
+  const face = await byTitle("Face in yellow");
+  const g = {
+    id: "last-good",
+    name: "Kept",
+    look: "plain",
+    bg: "drawn",
+    works: [{ photo: face.id, rev: face.rev, ar: 0.75, name: face.title, title: "", spots: [] }],
+    version: 0,
+  };
+  assert.equal((await admin.put("/api/galleries/last-good", g)).status, 200);
+  const site1 = (await guest.get("/api/site")).data,
+    show1 = (await guest.get("/api/show/last-good")).data;
+  assert.equal(show1.name, "Kept");
+  await new Promise((ok) => setTimeout(ok, 300));
+  // the database fails (here: its tables are away)
+  site.sql("ALTER TABLE galleries RENAME TO galleries_away; ALTER TABLE painted RENAME TO painted_away");
+  try {
+    const s2 = await guest.get("/api/site"),
+      g2 = await guest.get("/api/show/last-good");
+    assert.equal(s2.status, 200);
+    assert.deepEqual(s2.data, site1);
+    assert.equal(g2.status, 200);
+    assert.deepEqual(g2.data, show1);
+    assert.equal((await guest.get("/api/show/never-seen")).status, 503, "what was never shown cannot come from the cache");
+    const r = await admin.get("/api/galleries");
+    assert.equal(r.status, 503);
+    assert.match(r.data.error, /database cannot be reached/);
+  } finally {
+    site.sql("ALTER TABLE galleries_away RENAME TO galleries; ALTER TABLE painted_away RENAME TO painted");
+  }
+  assert.equal((await guest.get("/api/show/last-good")).status, 200);
+});
+
 test("pages", async () => {
   for (const p of ["/", "/login", "/admin/photos", "/g/abc"]) {
     const r = await fetch(site.url + p);

@@ -9,27 +9,40 @@ import * as photos from "./photos";
 import { ensureSchema } from "./schema";
 import { sign } from "../shared/sign";
 
-type App = { Bindings: Env; Variables: { user: User | null } };
+type App = { Bindings: Env; Variables: { user: User | null; down: boolean } };
 type C = Context<App>;
 const app = new Hono<App>();
 const COOKIE = "loods",
   secure = (c: C) => new URL(c.req.url).protocol === "https:";
 
+// the database refuses (Cloudflare's free daily limit used up, or it is away): say so, rather than "something went wrong"
+const DOWN = "The database cannot be reached right now. The walk through the loods still works. Try again later.";
+const isDown = (e: unknown) => /D1|SQLITE|database/i.test(String((e as Error)?.message ?? e));
 app.onError((e, c) => {
   if (e instanceof Problem) return c.json({ error: e.message }, e.status);
   console.error(e);
+  if (isDown(e)) return c.json({ error: DOWN }, 503);
   return c.json({ error: "Something went wrong. Try again." }, 500);
 });
 app.use("/api/*", async (c, next) => {
   // changes must come from our own pages
   if (c.req.method !== "GET" && new URL(c.req.header("Origin") ?? "null:").host !== new URL(c.req.url).host)
     throw new Problem(403, "This request came from another website.");
-  await ensureSchema(c.env.DB);
-  c.set("user", await userFor(c.env, getCookie(c, COOKIE)));
+  // without the database visitors still get the last good version of what they ask for (see lastGood)
+  try {
+    await ensureSchema(c.env.DB);
+    c.set("user", await userFor(c.env, getCookie(c, COOKIE)));
+    c.set("down", false);
+  } catch (e) {
+    console.error(e);
+    c.set("user", null);
+    c.set("down", true);
+  }
   await next();
   c.header("Cache-Control", "no-store");
 });
 const someone = (c: C) => {
+  if (c.get("down")) throw new Problem(503, DOWN);
   const u = c.get("user");
   if (!u) throw new Problem(401, "Log in first.");
   return u;
@@ -56,8 +69,36 @@ const email = (v: unknown) => {
 };
 
 // ---------------------------------------------------------------- visitors
-app.get("/api/site", async (c) => c.json(await galleries.site(c.env)));
-app.get("/api/show/:id", async (c) => c.json(await galleries.show(c.env, c.req.param("id"))));
+/**
+ * What visitors see is also kept in Cloudflare's cache, and given from there when the database cannot answer,
+ * so the walk keeps its painted rooms and galleries. Kept again when it changed, and otherwise every ten minutes.
+ */
+const kept = new Map<string, { text: string; at: number }>();
+async function lastGood(c: C, name: string, make: () => Promise<unknown>) {
+  const cache = (caches as unknown as { default: Cache }).default,
+    key = new Request(new URL(`/last-good/${encodeURIComponent(name)}`, c.req.url));
+  try {
+    if (c.get("down")) throw new Error("database down");
+    const data = await make(),
+      text = JSON.stringify(data),
+      last = kept.get(name);
+    if (!last || last.text !== text || last.at < Date.now() - 600_000) {
+      kept.set(name, { text, at: Date.now() });
+      c.executionCtx.waitUntil(
+        cache.put(key, new Response(text, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=2592000" } })),
+      );
+    }
+    return c.json(data);
+  } catch (e) {
+    if (e instanceof Problem) throw e;
+    const hit = await cache.match(key);
+    if (!hit) throw e;
+    console.error("served the last good version of", name, e);
+    return c.json(await hit.json());
+  }
+}
+app.get("/api/site", (c) => lastGood(c, "site", () => galleries.site(c.env)));
+app.get("/api/show/:id", (c) => lastGood(c, "show/" + c.req.param("id"), () => galleries.show(c.env, c.req.param("id"))));
 
 // A picture of a photo, made by Dropbox. Only with the photo's signature (shared/sign.ts), and without the database:
 // the picture is always of the photo as it is now, and the version in the address only keeps old pictures out of caches.

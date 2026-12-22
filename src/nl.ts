@@ -102,6 +102,8 @@ export const nl: Record<string, string> = {
   "Select several": "Meerdere selecteren",
   "Delete the empty folder “{name}”": "De lege map “{name}” verwijderen",
   "Folder deleted.": "Map verwijderd.",
+  "The database cannot be reached right now. The walk through the loods still works. Try again later.":
+    "De database is nu niet bereikbaar. De wandeling door de loods werkt nog wel. Probeer het later opnieuw.",
   "Rename folder": "Naam wijzigen",
   "Folder renamed.": "Naam van de map gewijzigd.",
   "New name": "Nieuwe naam",

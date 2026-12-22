@@ -626,18 +626,28 @@ input[type="file"] {
   transform: translate(-50%, 0);
 }
 
-/* the folders: a light blue panel of their own on the left, that stays in view while scrolling */
-.folders {
-  flex: 1 0 220px;
-  max-width: 280px;
-  box-sizing: border-box;
-  padding: 12px;
-  border-radius: 14px;
+/* the folders: a light blue bar from the top of the page to the bottom, right of the menu; its contents stay in view */
+.photos-page {
+  flex: 1;
+}
+.folders-bar {
+  flex: 0 0 260px;
+  align-self: stretch;
+  margin: -26px 0 -90px -30px;
+  padding: 26px 14px 90px;
   background: #dcebf1;
+}
+.folders {
   position: sticky;
-  top: 20px;
-  max-height: calc(100dvh - 40px);
+  top: 26px;
+  max-height: calc(100dvh - 52px);
   overflow-y: auto;
+}
+.folders h1 {
+  margin: 0 0 12px 10px;
+}
+.photos-page .photos-busy {
+  margin: -8px 0 8px 12px;
 }
 .admin .folders {
   gap: 4px;
@@ -823,9 +833,12 @@ input[type="file"] {
   display: none;
 }
 @media (max-width: 820px) {
+  .folders-bar {
+    flex-basis: calc(100% + 32px);
+    margin: -20px -16px 0;
+    padding: 18px 16px;
+  }
   .folders {
-    max-width: none;
-    flex-basis: 100%;
     position: static;
     max-height: none;
   }

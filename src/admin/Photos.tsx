@@ -213,122 +213,127 @@ export default function Photos() {
     );
   return (
     <>
-      <header>
-        <h1>{here ? here.path.slice(1) : t("All photos")}</h1>
-        {pending > 0 && (
-          <small className="photos-busy" role="status">
-            {t("Busy in Dropbox…")}
-          </small>
-        )}
-      </header>
-      {!isAdmin && <p>{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>}
-      <div className="cols">
-        <section aria-label={t("Folders")} className="folders">
-          {[{ id: "*", path: "/" + t("All photos") }, ...folders].map((f) => (
-            <button
-              key={f.id}
-              aria-pressed={f.id === dir}
-              onClick={() => open(f.id)}
-              className={over === f.id ? "drop" : ""}
-              // folders inside a top folder can be dragged onto another folder
-              draggable={f.id !== "*" && !top(f.id)}
-              onDragStart={(e) => {
-                e.dataTransfer.setData("text/x-folder", f.id);
-                e.dataTransfer.effectAllowed = "move";
-                setDragging(f.id);
-              }}
-              onDragEnd={() => {
-                setDragging("");
-                setOver("");
-              }}
-              onDragOver={(e) => {
-                const ok = e.dataTransfer.types.includes("text/x-folder")
-                  ? canTake(f.id, dragging)
-                  : f.id !== "*" && e.dataTransfer.types.includes("text/x-photos");
-                if (!ok) return;
-                e.preventDefault();
-                setOver(f.id);
-              }}
-              onDragLeave={() => setOver("")}
-              onDrop={(e) => {
-                e.preventDefault();
-                setOver("");
-                const folder = e.dataTransfer.getData("text/x-folder");
-                setDragging("");
-                if (folder) return void (canTake(f.id, folder) && moveFolder(folder, f.id));
-                const ids = JSON.parse(e.dataTransfer.getData("text/x-photos") || "[]");
-                if (f.id !== "*" && ids.length) void move(ids, f.id);
-              }}
-              style={{ paddingLeft: 12 + 14 * (f.path.split("/").length - 2) }}
-            >
-              <svg aria-hidden="true" width="22" height="18" viewBox="0 0 22 18">
-                <path d="M1 3a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill={f.id === dir ? "#ffd200" : "#7a9fb0"} />
-              </svg>
-              <span>{f.path.split("/").pop()}</span>
-              <span>{f.id === "*" ? photos.length : photos.filter((p) => p.folder === f.id).length}</span>
-            </button>
-          ))}
-          {naming && (
-            <form
-              className="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void attempt(async () => {
-                  const f = await api.makeFolder(name, dir);
-                  await refresh();
-                  setNaming(false);
-                  open(f.id);
-                });
-              }}
-            >
-              {here && <small className="folders-in">{t("Inside “{name}”", { name: here.path.split("/").pop()! })}</small>}
-              <input autoFocus required aria-label={t("Folder name")} placeholder={t("Folder name")} value={name} onChange={(e) => setName(e.target.value)} />
-              <button className="b blue">{t("Make")}</button>
-            </form>
-          )}
-          <div className="folders-tools">
-            <button
-              className="b line"
-              aria-pressed={naming}
-              disabled={!here}
-              title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
-              onClick={() => {
-                setNaming(!naming);
-                setName("");
-              }}
-            >
-              {t("New folder")}
-            </button>
-            {here && !top(here.id) && (
-              <button className="b line" aria-pressed={moving} onClick={() => setMoving(!moving)}>
-                {t("Move this folder")}
-              </button>
+      <div className="cols photos-page">
+        {/* a light blue bar of its own, from the top of the page to the bottom, with the title and the folders */}
+        <div className="folders-bar">
+          <section aria-label={t("Folders")} className="folders">
+            <h1>{t("Photos")}</h1>
+            {pending > 0 && (
+              <small className="photos-busy" role="status">
+                {t("Busy in Dropbox…")}
+              </small>
             )}
-            {here && moving && <FolderTo key={here.id} options={folders.filter((f) => canTake(f.id, here.id))} onMove={(to) => void moveFolder(here.id, to)} />}
-            {!here && <small className="folders-in">{t("Choose a folder first: the new folder goes inside it.")}</small>}
-            {isAdmin && here && empty && ask !== "folder" && (
-              <button className="danger" onClick={() => setAsk("folder")}>
-                {t("Delete this folder")}
+            {[{ id: "*", path: "/" + t("All photos") }, ...folders].map((f) => (
+              <button
+                key={f.id}
+                aria-pressed={f.id === dir}
+                onClick={() => open(f.id)}
+                className={over === f.id ? "drop" : ""}
+                // folders inside a top folder can be dragged onto another folder
+                draggable={f.id !== "*" && !top(f.id)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/x-folder", f.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragging(f.id);
+                }}
+                onDragEnd={() => {
+                  setDragging("");
+                  setOver("");
+                }}
+                onDragOver={(e) => {
+                  const ok = e.dataTransfer.types.includes("text/x-folder")
+                    ? canTake(f.id, dragging)
+                    : f.id !== "*" && e.dataTransfer.types.includes("text/x-photos");
+                  if (!ok) return;
+                  e.preventDefault();
+                  setOver(f.id);
+                }}
+                onDragLeave={() => setOver("")}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setOver("");
+                  const folder = e.dataTransfer.getData("text/x-folder");
+                  setDragging("");
+                  if (folder) return void (canTake(f.id, folder) && moveFolder(folder, f.id));
+                  const ids = JSON.parse(e.dataTransfer.getData("text/x-photos") || "[]");
+                  if (f.id !== "*" && ids.length) void move(ids, f.id);
+                }}
+                style={{ paddingLeft: 12 + 14 * (f.path.split("/").length - 2) }}
+              >
+                <svg aria-hidden="true" width="22" height="18" viewBox="0 0 22 18">
+                  <path d="M1 3a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill={f.id === dir ? "#ffd200" : "#7a9fb0"} />
+                </svg>
+                <span>{f.path.split("/").pop()}</span>
+                <span>{f.id === "*" ? photos.length : photos.filter((p) => p.folder === f.id).length}</span>
               </button>
+            ))}
+            {naming && (
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void attempt(async () => {
+                    const f = await api.makeFolder(name, dir);
+                    await refresh();
+                    setNaming(false);
+                    open(f.id);
+                  });
+                }}
+              >
+                {here && <small className="folders-in">{t("Inside “{name}”", { name: here.path.split("/").pop()! })}</small>}
+                <input autoFocus required aria-label={t("Folder name")} placeholder={t("Folder name")} value={name} onChange={(e) => setName(e.target.value)} />
+                <button className="b blue">{t("Make")}</button>
+              </form>
             )}
-            {isAdmin && here && !empty && filesOf === dir && <small className="folders-in">{t("Only an empty folder can be deleted.")}</small>}
-          </div>
-          {here && empty && ask === "folder" && (
-            <Sure
-              question={t("Delete the empty folder “{name}” from Dropbox?", { name: here.path.slice(1) })}
-              yes={t("Delete")}
-              no={t("Keep")}
-              onNo={() => setAsk("")}
-              onYes={() =>
-                void attempt(async () => {
-                  await api.deleteFolder(here.id);
-                  await refresh();
-                  open("*");
-                })
-              }
-            />
-          )}
-        </section>
+            <div className="folders-tools">
+              <button
+                className="b line"
+                aria-pressed={naming}
+                disabled={!here}
+                title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
+                onClick={() => {
+                  setNaming(!naming);
+                  setName("");
+                }}
+              >
+                {t("New folder")}
+              </button>
+              {here && !top(here.id) && (
+                <button className="b line" aria-pressed={moving} onClick={() => setMoving(!moving)}>
+                  {t("Move this folder")}
+                </button>
+              )}
+              {here && moving && (
+                <FolderTo key={here.id} options={folders.filter((f) => canTake(f.id, here.id))} onMove={(to) => void moveFolder(here.id, to)} />
+              )}
+              {!here && <small className="folders-in">{t("Choose a folder first: the new folder goes inside it.")}</small>}
+              {isAdmin && here && empty && ask !== "folder" && (
+                <button className="danger" onClick={() => setAsk("folder")}>
+                  {t("Delete this folder")}
+                </button>
+              )}
+              {isAdmin && here && !empty && filesOf === dir && <small className="folders-in">{t("Only an empty folder can be deleted.")}</small>}
+            </div>
+            {here && empty && ask === "folder" && (
+              <Sure
+                question={t("Delete the empty folder “{name}” from Dropbox?", { name: here.path.slice(1) })}
+                yes={t("Delete")}
+                no={t("Keep")}
+                onNo={() => setAsk("")}
+                onYes={() =>
+                  void attempt(async () => {
+                    await api.deleteFolder(here.id);
+                    await refresh();
+                    open("*");
+                  })
+                }
+              />
+            )}
+            {!isAdmin && (
+              <p className="folders-in">{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>
+            )}
+          </section>
+        </div>
         <section aria-label={t("Photos")} className={"photos" + (many ? " many" : "")} onPointerDown={sweepDown}>
           {box && <div className="sweep-box" style={box} />}
           {!list.length && !others.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}

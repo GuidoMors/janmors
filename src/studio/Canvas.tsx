@@ -1,5 +1,5 @@
 // The painting table: layers, twelve brush strokes, colours, zoom with two fingers.
-import { Component, Fragment } from "react";
+import { Component, Fragment, type ReactNode } from "react";
 import type { T } from "../i18n";
 import * as tf from "./transform";
 import { dropDraft, getDraft, holdOn, putDraft, type Draft, type DraftLayer } from "./keep";
@@ -27,6 +27,8 @@ export interface StudioProps {
   /** a smaller picture of the same photo, for when the large one cannot be shown */
   fallback?: string;
   t: T;
+  /** the photos in Dropbox to choose from; `pick` gets the photo, a smaller picture of it and its name */
+  library?: (pick: (src: string, fallback: string, name: string) => void) => ReactNode;
   /** "queued" when there was no internet: then it waits on the device */
   onSave: (picture: Blob, how: "room" | "new") => Promise<void | "queued">;
   onLeave: () => void;
@@ -120,6 +122,8 @@ export default class Canvas extends Component<StudioProps, any> {
       tick: 0,
       /** a painting kept on this device from before, waiting for: go on, or start again */
       resume: null,
+      /** choosing a photo from Dropbox to add as a layer */
+      library: false,
       L: [
         { id: 0, name: this.props.t("Photo"), lock: true, eye: true, photo: true },
         { id: 1, name: this.props.t("Layer {n}", { n: 1 }), lock: false, eye: true },
@@ -248,23 +252,46 @@ export default class Canvas extends Component<StudioProps, any> {
       this.setState({ L, active: id });
     };
     this.addLayer = () => this.insert("", this.mk());
+    // a photo becomes a new layer, in the middle, at most 70% of the painting; move it with the move tool
+    const place = (m, name) => {
+      const c = this.mk(),
+        k = Math.min(this.W / m.naturalWidth, this.H / m.naturalHeight) * 0.7,
+        w = m.naturalWidth * k,
+        h = m.naturalHeight * k,
+        g = c.getContext("2d")!;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(m, (this.W - w) / 2, (this.H - h) / 2, w, h);
+      this.insert(name || this.props.t("Photo"), c);
+      this.setState({ panel: "layers" });
+    };
     this.addPhoto = (e) => {
       const f = e.target.files[0];
       if (!f) return;
       const m = new Image(),
         u = URL.createObjectURL(f);
       m.onload = () => {
-        const c = this.mk(),
-          k = Math.min(this.W / m.naturalWidth, this.H / m.naturalHeight) * 0.7,
-          w = m.naturalWidth * k,
-          h = m.naturalHeight * k;
-        (c.getContext("2d") as any).drawImage(m, (this.W - w) / 2, (this.H - h) / 2, w, h);
         URL.revokeObjectURL(u);
-        this.insert(this.props.t("Photo"), c);
-        this.setState({ panel: "layers" });
+        place(m, "");
       };
       m.src = u;
       e.target.value = "";
+    };
+    this.oAdd = open("add");
+    this.oLibrary = () => this.setState({ library: true, panel: "" });
+    this.xLibrary = () => this.setState({ library: false });
+    this.fromLibrary = (src, fallback, name) => {
+      this.setState({ library: false });
+      this.say("One moment…", 30000);
+      const m = new Image();
+      m.onload = () => {
+        this.say("Added as a new layer.");
+        place(m, name);
+      };
+      m.onerror = () => {
+        if (m.src.endsWith(fallback)) return this.say("The photo could not be loaded. Reload the page.");
+        m.src = fallback;
+      };
+      m.src = src;
     };
     this.dropLayer = () => {
       const l = this.cur();
@@ -1125,6 +1152,8 @@ export default class Canvas extends Component<StudioProps, any> {
       redoOp: this.red.length ? "1" : ".45",
       zoomPct: s.pct,
       addPhoto: this.addPhoto,
+      oAdd: this.oAdd,
+      addOpen: s.panel === "add",
       oColor: this.oColor,
       oStroke: this.oStroke,
       oLayers: this.oLayers,
@@ -1437,10 +1466,23 @@ export default class Canvas extends Component<StudioProps, any> {
             {"%"}
           </h1>
           <div style={{ justifySelf: "end", display: "flex", gap: "4px" }}>
-            <label
-              htmlFor="addimg"
+            <button
+              onClick={v.oAdd}
               aria-label={t("Add a photo as a new layer")}
-              style={{ width: "48px", height: "48px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              aria-expanded={v.addOpen}
+              style={{
+                width: "48px",
+                height: "48px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0",
+                border: "0",
+                borderRadius: "9px",
+                background: v.addOpen ? "rgba(255,255,255,.18)" : "transparent",
+                color: "#fff",
+                cursor: "pointer",
+              }}
             >
               <svg
                 aria-hidden="true"
@@ -1458,7 +1500,7 @@ export default class Canvas extends Component<StudioProps, any> {
                 <path d="M6 20l6-7 4 4 3-3 4 6Z" fill="currentColor" strokeWidth="1" />
                 <circle cx="19" cy="10" r="1.6" fill="currentColor" />
               </svg>
-            </label>
+            </button>
             <input id="addimg" type="file" accept="image/*" onChange={v.addPhoto} style={{ position: "absolute", width: "1px", height: "1px", opacity: "0" }} />
             <button
               onClick={v.oShare}
@@ -2359,6 +2401,78 @@ export default class Canvas extends Component<StudioProps, any> {
               </div>
             </section>
           </>
+        )}
+        {v.addOpen && (
+          <div
+            role="menu"
+            aria-label={t("Add a photo as a new layer")}
+            onPointerDown={this.stop}
+            style={{
+              position: "absolute",
+              top: "60px",
+              right: "60px",
+              zIndex: 5,
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              padding: "8px",
+              borderRadius: "12px",
+              background: "#1b2440",
+              boxShadow: "0 8px 30px rgba(0,0,0,.5)",
+            }}
+          >
+            {this.props.library && (
+              <button role="menuitem" onClick={this.oLibrary} style={{ ...pill(false), border: "0", boxShadow: "none", textAlign: "left" }}>
+                {t("From Dropbox")}
+              </button>
+            )}
+            <label
+              role="menuitem"
+              htmlFor="addimg"
+              onClick={() => this.setState({ panel: "" })}
+              style={{ ...pill(false), border: "0", boxShadow: "none", display: "flex", alignItems: "center", cursor: "pointer" }}
+            >
+              {t("From this device")}
+            </label>
+          </div>
+        )}
+        {this.state.library && this.props.library && (
+          <div
+            onPointerDown={(e) => e.target === e.currentTarget && this.xLibrary()}
+            style={{ position: "absolute", inset: "0", zIndex: 6, background: "rgba(20,24,30,.6)", display: "grid", placeItems: "center", padding: "20px" }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("Add a photo from Dropbox")}
+              style={{
+                width: "min(820px, 100%)",
+                maxHeight: "calc(100dvh - 40px)",
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "14px",
+                background: "#fff",
+                color: "#14181a",
+                borderRadius: "16px",
+                padding: "20px",
+                boxShadow: "0 10px 40px rgba(0,0,0,.4)",
+                userSelect: "text",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <h2 style={{ flex: "1", margin: "0", font: "400 30px/1.1 'Caveat Brush', cursive" }}>{t("Add a photo from Dropbox")}</h2>
+                <button
+                  onClick={this.xLibrary}
+                  aria-label={t("Close")}
+                  style={{ width: "44px", height: "44px", border: "0", borderRadius: "50%", background: "#e8ecec", fontSize: "24px", lineHeight: "1" }}
+                >
+                  ×
+                </button>
+              </div>
+              {this.props.library(this.fromLibrary)}
+            </div>
+          </div>
         )}
         {this.state.resume && (
           <div style={{ position: "absolute", inset: "0", background: "rgba(20,24,30,.6)", display: "grid", placeItems: "center", padding: "20px" }}>

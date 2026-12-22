@@ -96,7 +96,15 @@ export default function Paint() {
   };
   return (
     <Suspense fallback={null}>
-      <Canvas {...table} key={table.src} room={!!table.room} t={t} onSave={save} onLeave={() => go(table.room ? "/admin/loodsloper" : "/admin/photos")} />
+      <Canvas
+        {...table}
+        key={table.src}
+        room={!!table.room}
+        t={t}
+        library={(pick) => <PhotoPicker label={(n) => t("Add {name}", { name: n })} onPick={(p) => pick(original(p.id, p.rev), photoSrc(p, "l"), p.title)} />}
+        onSave={save}
+        onLeave={() => go(table.room ? "/admin/loodsloper" : "/admin/photos")}
+      />
     </Suspense>
   );
 }

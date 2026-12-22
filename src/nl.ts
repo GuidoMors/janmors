@@ -221,6 +221,10 @@ export const nl: Record<string, string> = {
   "A painting that waited on this device could not be saved: {why}": "Een schilderij dat op dit apparaat wachtte kon niet worden opgeslagen: {why}",
   "A painting that waited on this device is now in Dropbox.": "Een schilderij dat op dit apparaat wachtte staat nu in Dropbox.",
   "{n} paintings that waited on this device are now in Dropbox.": "{n} schilderijen die op dit apparaat wachtten staan nu in Dropbox.",
+  "From Dropbox": "Uit Dropbox",
+  "From this device": "Van dit apparaat",
+  "Add a photo from Dropbox": "Foto uit Dropbox toevoegen",
+  "Added as a new layer.": "Toegevoegd als nieuwe laag.",
   "Go on painting?": "Verder schilderen?",
   "This device still has a painting on this photo from {when}, that is not in Dropbox yet.":
     "Op dit apparaat staat nog een schilderij op deze foto van {when}, dat nog niet in Dropbox staat.",

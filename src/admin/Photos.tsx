@@ -11,7 +11,7 @@ export default function Photos() {
   const [dir, setDir] = useState("*"),
     [sel, setSel] = useState(""),
     [max, setMax] = useState(120);
-  const [naming, setNaming] = useState(false),
+  const [naming, setNaming] = useState<"" | "new" | "rename">(""),
     [name, setName] = useState(""),
     [ask, setAsk] = useState<"" | "photo" | "many">(""),
     [busy, setBusy] = useState(""),
@@ -63,6 +63,7 @@ export default function Photos() {
     }, t("Folder deleted."));
   const open = (id: string) => {
     setDir(id);
+    setNaming("");
     setSel("");
     setAsk("");
     setMax(120);
@@ -332,15 +333,33 @@ export default function Photos() {
               )}
               <button
                 className="b line"
-                aria-pressed={naming}
+                aria-pressed={naming === "new"}
                 disabled={!here}
                 title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
                 onClick={() => {
-                  setNaming(!naming);
+                  setNaming(naming === "new" ? "" : "new");
                   setName("");
                 }}
               >
                 {t("New folder")}
+              </button>
+              <button
+                className="b line"
+                aria-pressed={naming === "rename"}
+                disabled={!here || here.id === "/schilderstudio"}
+                title={
+                  !here
+                    ? t("Choose a folder first.")
+                    : here.id === "/schilderstudio"
+                      ? t("The paint studio puts its paintings in this folder, so its name stays.")
+                      : undefined
+                }
+                onClick={() => {
+                  setNaming(naming === "rename" ? "" : "rename");
+                  setName(here ? here.path.split("/").pop()! : "");
+                }}
+              >
+                {t("Rename folder")}
               </button>
             </div>
             {naming && (
@@ -348,17 +367,33 @@ export default function Photos() {
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void attempt(async () => {
-                    const f = await api.makeFolder(name, dir);
-                    await refresh();
-                    setNaming(false);
-                    open(f.id);
-                  });
+                  const renaming = naming === "rename";
+                  void attempt(
+                    async () => {
+                      const f = renaming ? await api.renameFolder(dir, name) : await api.makeFolder(name, dir);
+                      await refresh();
+                      setNaming("");
+                      if (renaming) setDir(f.id);
+                      else open(f.id);
+                    },
+                    renaming ? t("Folder renamed.") : undefined,
+                  );
                 }}
               >
-                {here && <small className="folders-in">{t("Inside “{name}”", { name: here.path.split("/").pop()! })}</small>}
-                <input autoFocus required aria-label={t("Folder name")} placeholder={t("Folder name")} value={name} onChange={(e) => setName(e.target.value)} />
-                <button className="b blue">{t("Make")}</button>
+                {here && naming === "new" && <small className="folders-in">{t("Inside “{name}”", { name: here.path.split("/").pop()! })}</small>}
+                <input
+                  autoFocus
+                  required
+                  aria-label={naming === "rename" ? t("New name") : t("Folder name")}
+                  placeholder={t("Folder name")}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onFocus={(e) => naming === "rename" && e.target.select()}
+                />
+                <button className="b blue">{naming === "rename" ? t("Rename") : t("Make")}</button>
+                <button type="button" className="b line" onClick={() => setNaming("")}>
+                  {t("Cancel")}
+                </button>
               </form>
             )}
           </div>

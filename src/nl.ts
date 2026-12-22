@@ -102,6 +102,13 @@ export const nl: Record<string, string> = {
   "Select several": "Meerdere selecteren",
   "Delete the empty folder “{name}”": "De lege map “{name}” verwijderen",
   "Folder deleted.": "Map verwijderd.",
+  "Rename folder": "Naam wijzigen",
+  "Folder renamed.": "Naam van de map gewijzigd.",
+  "New name": "Nieuwe naam",
+  Rename: "Hernoemen",
+  "Choose a folder first.": "Kies eerst een map.",
+  "There already is a folder with that name here.": "Hier is al een map met die naam.",
+  "The paint studio puts its paintings in this folder, so its name stays.": "De schilderstudio zet zijn schilderijen in deze map, dus de naam blijft.",
   "Tap photos to choose them, or drag a box over them; with Shift you choose everything in between. Then pick where they go, or drag them onto a folder.":
     "Tik op foto's om ze te kiezen, of sleep er een kader overheen; met Shift kies je alles ertussen. Kies dan waar ze heen gaan, of sleep ze naar een map.",
   "{name} (not a photo)": "{name} (geen foto)",

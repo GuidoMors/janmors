@@ -196,6 +196,17 @@ test("uploading, folders and deleting", async () => {
     assert.equal((await user.post("/api/folders/move", { id, to })).status, 400, `${id} to ${to}`);
   assert.equal((await user.post("/api/folders/move", { id: "/paintings/binnen", to: "/nothing" })).status, 404);
   assert.equal((await guest.post("/api/folders/move", { id: "/paintings/binnen", to: "/empty" })).status, 401);
+  // a folder gets another name; its photos keep their id
+  const rn = await user.post("/api/folders/rename", { id: "/paintings/binnen", name: "Binnen/kant" });
+  assert.equal(rn.data.id, "/paintings/binnen kant", JSON.stringify(rn.data));
+  assert.equal((await byTitle("inside")).folder, "/paintings/binnen kant");
+  assert.equal((await byTitle("inside")).id, inside.id);
+  await syncAll();
+  assert.equal((await byTitle("inside")).folder, "/paintings/binnen kant");
+  assert.equal((await user.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "  " })).status, 400);
+  assert.equal((await user.post("/api/folders/rename", { id: "/nothing", name: "x" })).status, 404);
+  assert.equal((await guest.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "x" })).status, 401);
+  await user.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "Binnen" });
   const up = await admin.post(`/api/photos?folder=${encodeURIComponent("/été 2026")}&name=${encodeURIComponent("wide één.jpg")}`, tinyJpeg(480, 320));
   assert.equal(up.status, 200, JSON.stringify(up.data));
   assert.equal(up.data.photo.title, "wide één");

@@ -256,9 +256,24 @@ export async function moveFolder(env: Env, id: unknown, to: unknown) {
   const from = await folderPath(env, id),
     dir = await folderPath(env, to);
   if (id.slice(0, id.lastIndexOf("/")) === to) return { id };
+  return relocate(env, id, from, `${dir}/${from.slice(from.lastIndexOf("/") + 1)}`);
+}
+/** Gives a folder another name; it stays where it is, and so do the photos in it (their ids stay too). */
+export async function renameFolder(env: Env, id: unknown, name: unknown) {
+  if (typeof id !== "string" || !id) throw new Problem(400, "Pick a folder first.");
+  if (id === "/schilderstudio") throw new Problem(400, "The paint studio puts its paintings in this folder, so its name stays.");
+  const from = await folderPath(env, id),
+    to = from.slice(0, from.lastIndexOf("/") + 1) + safeName(name);
+  if (to === from) return { id };
+  if (to.toLowerCase() !== id && (await env.DB.prepare("SELECT 1 FROM folders WHERE path_lower = ?1").bind(to.toLowerCase()).first()))
+    throw new Problem(409, "There already is a folder with that name here.");
+  return relocate(env, id, from, to);
+}
+/** Moves a folder in Dropbox to `to` (a full path), and everything in it along with it in the database. */
+async function relocate(env: Env, id: string, from: string, to: string) {
   const { metadata: m } = await dropbox.call<{ metadata: { path_lower: string; path_display: string } }>(env, "files/move_v2", {
     from_path: from,
-    to_path: `${dir}/${from.slice(from.lastIndexOf("/") + 1)}`,
+    to_path: to,
     autorename: false,
   });
   // the same rows under a new path; the range keeps D1 from reading the whole table

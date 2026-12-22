@@ -74,6 +74,7 @@ export const api = {
   makeFolder: (name: string, parent: string) => send<{ id: string }>("POST", "/folders", { name, parent }),
   movePhotos: (ids: string[], folder: string) => send<{ moved: number }>("POST", "/photos/move", { ids, folder }),
   moveFolder: (id: string, to: string) => send<{ id: string }>("POST", "/folders/move", { id, to }),
+  renameFolder: (id: string, name: string) => send<{ id: string }>("POST", "/folders/rename", { id, name }),
   deleteFolder: (id: string) => send("DELETE", `/folders?id=${q(id)}`),
   filesIn: (id: string) => send<{ files: { id: string; name: string }[] }>("GET", `/folders/files?id=${q(id)}`),
 

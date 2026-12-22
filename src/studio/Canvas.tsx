@@ -83,6 +83,7 @@ export default class Canvas extends Component<StudioProps, any> {
       v: 0.63,
       prev: { h: 221, s: 0.38, v: 0.69, a: 70 },
       wells,
+      wipe: false,
       active: 1,
       note: "",
       busy: false,
@@ -161,9 +162,11 @@ export default class Canvas extends Component<StudioProps, any> {
     const open = (n) => () => this.setState({ panel: this.state.panel === n ? "" : n, note: "" });
     this.oColor = () => {
       const z = this.state;
-      this.setState({ prev: z.panel === "color" ? z.prev : { h: z.h, s: z.s, v: z.v, a: z.opacity } });
+      this.setState({ prev: z.panel === "color" ? z.prev : { h: z.h, s: z.s, v: z.v, a: z.opacity }, wipe: false });
       open("color")();
     };
+    // the red cross: stored colours shake, and a tap removes one
+    this.tWipe = () => this.setState({ wipe: !this.state.wipe });
     this.oStroke = open("stroke");
     this.oLayers = open("layers");
     this.oGear = open("gear");
@@ -807,15 +810,45 @@ export default class Canvas extends Component<StudioProps, any> {
       alphaFill: { display: "block", width: "100%", height: "100%", background: `linear-gradient(90deg, rgba(${c},0), rgb(${c}))` },
       alphaDot: { ...ring, top: "8px", left: `calc(${(s.opacity - 5) / 95} * (100% - 28px))` },
       wells: s.wells.map((w, i) => {
+        const well = {
+          position: "relative",
+          height: "44px",
+          padding: 0,
+          border: 0,
+          borderRadius: "7px",
+          color: "#6d737d",
+          fontSize: "24px",
+          fontWeight: 700,
+          lineHeight: 1,
+          boxShadow: "inset 0 0 0 1px rgba(30,36,50,.3), inset 0 2px 3px rgba(30,36,50,.22)",
+        };
         const put = () => {
           const W = [...this.state.wells],
             z = this.state;
           W[i] = { h: z.h, s: z.s, v: z.v };
           this.setState({ wells: W });
         };
+        if (s.wipe)
+          return {
+            plus: "",
+            label: w ? this.props.t("Remove colour {n}", { n: i + 1 }) : this.props.t("Empty place"),
+            shake: !!w,
+            delay: `${-((i * 37) % 100) / 400}s`,
+            tap: () => {
+              if (!w) return;
+              const W = [...this.state.wells];
+              W[i] = null;
+              this.setState({ wells: W, wipe: W.some(Boolean) });
+            },
+            hold: undefined,
+            free: undefined,
+            style: { ...well, background: w ? `rgb(${hex(w)})` : "#e9eaec", cursor: w ? "pointer" : "default" },
+          };
         return {
           plus: w ? "" : "+",
           label: w ? this.props.t("Colour {n}, hold to replace", { n: i + 1 }) : this.props.t("Keep the current colour here"),
+          shake: false,
+          delay: "",
           tap: () => {
             if (this.held) {
               this.held = false;
@@ -834,20 +867,12 @@ export default class Canvas extends Component<StudioProps, any> {
               }, 550);
           },
           free: () => clearTimeout(this.ht),
-          style: {
-            height: "44px",
-            padding: 0,
-            border: 0,
-            borderRadius: "7px",
-            background: w ? `rgb(${hex(w)})` : "#e9eaec",
-            color: "#6d737d",
-            fontSize: "24px",
-            fontWeight: 700,
-            lineHeight: 1,
-            boxShadow: "inset 0 0 0 1px rgba(30,36,50,.3), inset 0 2px 3px rgba(30,36,50,.22)",
-          },
+          style: { ...well, background: w ? `rgb(${hex(w)})` : "#e9eaec" },
         };
       }),
+      wipe: s.wipe,
+      tWipe: this.tWipe,
+      anyWell: s.wells.some(Boolean),
       strokes: this.B.map((name, i) => ({
         name: this.props.t(name),
         on: i === s.brush ? "true" : "false",
@@ -1459,14 +1484,50 @@ export default class Canvas extends Component<StudioProps, any> {
                   style={{ position: "absolute", inset: "0", width: "100%", height: "44px", margin: "0", opacity: "0", cursor: "pointer" }}
                 />
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: "6px" }}>
-                {v.wells.map((w, i) => (
-                  <Fragment key={i}>
-                    <button aria-label={w.label} onClick={w.tap} onPointerDown={w.hold} onPointerUp={w.free} onPointerLeave={w.free} style={w.style}>
-                      {w.plus}
-                    </button>
-                  </Fragment>
-                ))}
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div style={{ flex: "1", minWidth: "0", display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: "6px" }}>
+                  {v.wells.map((w, i) => (
+                    <Fragment key={i}>
+                      <button
+                        aria-label={w.label}
+                        onClick={w.tap}
+                        onPointerDown={w.hold}
+                        onPointerUp={w.free}
+                        onPointerLeave={w.free}
+                        className={w.shake ? "studio-shake" : undefined}
+                        style={{ ...w.style, animationDelay: w.delay }}
+                      >
+                        {w.plus}
+                        {w.shake && <span aria-hidden="true" className="studio-x" />}
+                      </button>
+                    </Fragment>
+                  ))}
+                </div>
+                <button
+                  onClick={v.tWipe}
+                  disabled={!v.anyWell && !v.wipe}
+                  aria-pressed={v.wipe}
+                  aria-label={v.wipe ? t("Stop removing colours") : t("Remove stored colours")}
+                  title={v.wipe ? t("Stop removing colours") : t("Remove stored colours")}
+                  style={{
+                    flex: "0 0 44px",
+                    width: "44px",
+                    height: "44px",
+                    padding: "0",
+                    borderRadius: "50%",
+                    border: "3px solid #d62a1e",
+                    background: v.wipe ? "#d62a1e" : "#fff",
+                    color: v.wipe ? "#fff" : "#d62a1e",
+                    opacity: !v.anyWell && !v.wipe ? 0.35 : 1,
+                    cursor: "pointer",
+                    display: "grid",
+                    placeItems: "center",
+                  }}
+                >
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
+                    <path d="M3 3l12 12M15 3L3 15" />
+                  </svg>
+                </button>
               </div>
             </section>
           </>

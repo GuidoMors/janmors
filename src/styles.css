@@ -1131,6 +1131,43 @@ code {
 }
 
 /* ---- paint studio */
+.studio-shake {
+  animation: studio-shake 0.25s ease-in-out infinite alternate;
+}
+@keyframes studio-shake {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+.studio-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #d62a1e;
+  box-shadow: 0 0 0 2px #f6f6f4;
+  pointer-events: none;
+}
+.studio-x::before,
+.studio-x::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+.studio-x::after {
+  transform: rotate(-45deg);
+}
 .studio-bar {
   height: var(--bar);
 }
@@ -1170,6 +1207,9 @@ code {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+  .studio-shake {
+    animation: none;
   }
   .walk-dots {
     animation-duration: 3s;

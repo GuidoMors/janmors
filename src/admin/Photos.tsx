@@ -20,8 +20,9 @@ export default function Photos() {
     // the folder being dragged onto another, and the folder being moved with the list below the folders
     [dragging, setDragging] = useState(""),
     [moving, setMoving] = useState(false);
-  // what else is in the folder: files that are no photo are shown, but do nothing
-  const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
+  // what else is in the folder: files that are no photo are shown, and can only be moved
+  const [files, setFiles] = useState<{ id: string; name: string }[]>([]),
+    [filesRead, setFilesRead] = useState(0);
   useEffect(() => {
     setFiles([]);
     if (dir === "*" || state === "no-dropbox") return;
@@ -33,12 +34,14 @@ export default function Photos() {
     return () => {
       on = false;
     };
-  }, [dir, photos.length, state]);
+  }, [dir, photos.length, state, filesRead]);
   const here = folders.find((f) => f.id === dir),
     list = photos.filter((p) => dir === "*" || p.folder === dir),
     photo = list.find((p) => p.id === sel),
     known = new Set(photos.map((p) => p.id)),
-    others = files.filter((f) => !known.has(f.id));
+    others = files.filter((f) => !known.has(f.id)),
+    other = others.find((f) => f.id === sel),
+    chosenPhotos = many ? [...many].filter((id) => known.has(id)) : [];
   const [title, setTitle] = useState("");
   useEffect(() => {
     setTitle(photo?.title ?? "");
@@ -96,14 +99,19 @@ export default function Photos() {
     later(() => api.moveFolder(id, to));
   };
   const move = (ids: string[], folder: string) => {
-    const chosen = new Set(ids);
+    const chosen = new Set(ids),
+      withFiles = ids.some((id) => !known.has(id));
     adjust((l) => ({ ...l, photos: l.photos.map((p) => (chosen.has(p.id) ? { ...p, folder } : p)) }));
+    if (withFiles && folder !== dir) setFiles((all) => all.filter((f) => !chosen.has(f.id)));
     say(t(ids.length === 1 ? "1 photo moved." : "{n} photos moved.", { n: ids.length }));
     setMany(null);
     setSel("");
     for (let i = 0; i < ids.length; i += 25) {
       const part = ids.slice(i, i + 25);
-      later(() => api.movePhotos(part, folder));
+      later(async () => {
+        await api.movePhotos(part, folder);
+        if (withFiles) setFilesRead((n) => n + 1);
+      });
     }
   };
   const remove = async (ids: string[]) => {
@@ -306,10 +314,21 @@ export default function Photos() {
           ))}
           {list.length <= max &&
             others.map((f) => (
-              <div key={f.id} className="photos-file" title={t("{name} (not a photo)", { name: f.name })}>
+              <button
+                key={f.id}
+                className="photos-file"
+                title={t("{name} (not a photo)", { name: f.name })}
+                aria-pressed={many ? many.has(f.id) : f.id === sel}
+                onClick={() => pick(f.id)}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(f.id)));
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+              >
                 <b aria-hidden="true">{/\.(\w{1,5})$/.exec(f.name)?.[1] ?? "?"}</b>
                 <span>{f.name}</span>
-              </div>
+              </button>
             ))}
           {list.length > max && (
             <button className="b line" onClick={() => setMax(max + 240)}>
@@ -317,7 +336,10 @@ export default function Photos() {
             </button>
           )}
         </section>
-        <section aria-label={t(many ? "Chosen photos" : photo ? "Selected photo" : "Photo tools")} className={"chosen" + (many || photo ? "" : " empty")}>
+        <section
+          aria-label={t(many ? "Chosen photos" : photo || other ? "Selected photo" : "Photo tools")}
+          className={"chosen" + (many || photo || other ? "" : " empty")}
+        >
           <div className="chosen-tools">
             <button
               className="b line"
@@ -346,37 +368,44 @@ export default function Photos() {
                 />
               </label>
             )}
-            {photo && !many && (
+            {(photo || other) && !many && (
               <button className="chosen-close" aria-label={t("Close")} onClick={() => setSel("")}>
                 ×
               </button>
             )}
           </div>
-          {!many && !photo && <p className="chosen-hint">{t("Tap a photo to see it here.")}</p>}
+          {!many && !photo && !other && <p className="chosen-hint">{t("Tap a photo to see it here.")}</p>}
           {many && (
             <>
               <strong>{t(many.size === 1 ? "1 photo chosen" : "{n} photos chosen", { n: many.size })}</strong>
               <p>{t("Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.")}</p>
               <MoveTo ids={[...many]} busy={busy} onMove={move} />
               {isAdmin && ask !== "many" && (
-                <button className="danger" disabled={!many.size || !!busy} onClick={() => setAsk("many")}>
+                <button className="danger" disabled={!chosenPhotos.length || !!busy} onClick={() => setAsk("many")}>
                   {busy || t("Delete chosen photos")}
                 </button>
               )}
               {ask === "many" && (
                 <Sure
                   question={t(
-                    many.size === 1
+                    chosenPhotos.length === 1
                       ? "Delete the chosen photo from Dropbox? It also disappears from galleries."
                       : "Delete these {n} photos from Dropbox? They also disappear from galleries.",
-                    { n: many.size },
+                    { n: chosenPhotos.length },
                   )}
                   yes={t("Delete")}
                   no={t("Keep")}
                   onNo={() => setAsk("")}
-                  onYes={() => void remove([...many])}
+                  onYes={() => void remove(chosenPhotos)}
                 />
               )}
+            </>
+          )}
+          {other && !many && (
+            <>
+              <strong className="chosen-name">{other.name}</strong>
+              <p>{t("This is not a photo: it can only be moved to another folder.")}</p>
+              <MoveTo key={other.id} ids={[other.id]} from={dir} busy={busy} onMove={move} />
             </>
           )}
           {photo && !many && (

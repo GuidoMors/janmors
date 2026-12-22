@@ -102,6 +102,7 @@ export const nl: Record<string, string> = {
   "Choose several": "Meerdere kiezen",
   "Stop choosing": "Klaar met kiezen",
   "{name} (not a photo)": "{name} (geen foto)",
+  "This is not a photo: it can only be moved to another folder.": "Dit is geen foto: je kunt het alleen naar een andere map verplaatsen.",
   "Photo tools": "Fotogereedschap",
   "Tap a photo to see it here.": "Tik op een foto om hem hier te zien.",
   "Delete chosen photos": "Gekozen foto's verwijderen",
@@ -415,5 +416,6 @@ export const nl: Record<string, string> = {
   "Choose a folder first: the new folder goes inside it.": "Kies eerst een map: de nieuwe map komt daarin.",
   "Move this folder": "Deze map verplaatsen",
   "Folder moved.": "Map verplaatst.",
+  "Only files can be moved this way.": "Zo kunnen alleen bestanden verplaatst worden.",
   "Busy in Dropbox…": "Bezig in Dropbox…",
 };

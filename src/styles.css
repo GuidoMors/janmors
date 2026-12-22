@@ -726,10 +726,8 @@ input[type="file"] {
   white-space: nowrap;
 }
 /* a file that is no photo: shown, but it does nothing */
-.photos-file {
-  min-width: 0;
+.photos > .photos-file {
   color: #5d6468;
-  cursor: default;
 }
 .photos-file b {
   display: flex;
@@ -744,6 +742,7 @@ input[type="file"] {
   letter-spacing: 0.04em;
 }
 .photos [aria-pressed="true"] img,
+.photos [aria-pressed="true"] b,
 .works-photo[aria-pressed="true"] {
   box-shadow:
     0 0 0 4px var(--yellow),
@@ -779,6 +778,10 @@ input[type="file"] {
 }
 .chosen .chosen-tools .b {
   flex: 1 1 auto;
+}
+.chosen-name {
+  overflow-wrap: anywhere;
+  padding-right: 8px;
 }
 .chosen-hint {
   color: #5d6468;

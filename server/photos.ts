@@ -204,7 +204,10 @@ export async function makeFolder(env: Env, name: unknown, parent: unknown) {
   await env.DB.prepare("INSERT OR REPLACE INTO folders VALUES (?1, ?2)").bind(m.path_lower, m.path_display).run();
   return { id: m.path_lower };
 }
-/** Moves photos to another folder (an id; '' is the top). They keep their id, so galleries and rooms keep them. */
+/**
+ * Moves photos to another folder (an id; '' is the top). They keep their id, so galleries and rooms keep them.
+ * Other files in a folder (not in the database) can be moved this way too; nothing else can be done with them.
+ */
 export async function move(env: Env, ids: unknown, folder: unknown) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 25 || ids.some((i) => typeof i !== "string") || typeof folder !== "string")
     throw new Problem(400, "That request was not complete.");
@@ -212,9 +215,16 @@ export async function move(env: Env, ids: unknown, folder: unknown) {
   const { results } = await env.DB.prepare("SELECT id, path_lower, name, folder FROM photos WHERE id IN (SELECT value FROM json_each(?1))")
     .bind(JSON.stringify(ids))
     .all<{ id: string; path_lower: string; name: string; folder: string }>();
-  if (!results.length) throw new Problem(404, "That photo is no longer there.");
   const moved: (ReturnType<typeof row> & { title: string | null })[] = [];
+  let others = 0;
   try {
+    for (const id of ids.filter((i) => !results.some((r) => r.id === i))) {
+      const f = await dropbox.call<Entry>(env, "files/get_metadata", { path: `id:${id}` });
+      if (f[".tag"] !== "file") throw new Problem(400, "Only files can be moved this way.");
+      if (f.path_lower.slice(0, f.path_lower.lastIndexOf("/")) === dir.toLowerCase()) continue;
+      await dropbox.call(env, "files/move_v2", { from_path: `id:${id}`, to_path: `${dir}/${f.name}`, autorename: true });
+      others++;
+    }
     // one at a time, so a problem stops at the photo it happened to
     for (const p of results) {
       if (p.folder === dir.toLowerCase()) continue;
@@ -235,7 +245,7 @@ export async function move(env: Env, ids: unknown, folder: unknown) {
         .bind(JSON.stringify(moved))
         .run();
   }
-  return { moved: moved.length };
+  return { moved: moved.length + others };
 }
 /** Moves a folder, with everything in it, into another folder. The folders at the top stay where they are, and nothing goes to the top. */
 export async function moveFolder(env: Env, id: unknown, to: unknown) {

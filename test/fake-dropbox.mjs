@@ -99,8 +99,15 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       const p = body().path;
       return files.has(p.toLowerCase()) ? problem("path/conflict/folder/..") : json({ metadata: plain(folder(p)) });
     }
+    // Dropbox takes "id:..." wherever it takes a path
+    const real = (p) => (p.startsWith("id:") ? ([...files.values()].find((f) => f.id === p)?.path_display ?? p) : p);
+    if (path === "files/get_metadata") {
+      const f = files.get(real(body().path).toLowerCase());
+      return f ? json(plain(f)) : problem("path/not_found/..");
+    }
     if (path === "files/move_v2") {
-      const { from_path, to_path, autorename } = body();
+      const { to_path, autorename } = body(),
+        from_path = real(body().from_path);
       if (!files.has(from_path.toLowerCase())) return problem("from_lookup/not_found/..");
       if (!files.has(to_path.toLowerCase().slice(0, to_path.lastIndexOf("/"))) && to_path.lastIndexOf("/") > 0) return problem("to/not_found/..");
       let p = to_path;

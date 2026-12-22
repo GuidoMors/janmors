@@ -152,6 +152,12 @@ test("uploading, folders and deleting", async () => {
   assert.equal((await admin.get("/api/photos")).data.photos.find((p) => p.id === sea.id).folder, "");
   await user.post("/api/photos/move", { ids: [sea.id, yellow.id], folder: "/paintings" });
   await user.post("/api/photos/move", { ids: [yellow.id], folder: "/empty" });
+  // a file that is no photo can only be moved
+  box.put("/Paintings/notes.txt");
+  const notes = (await user.get("/api/folders/files?id=%2Fpaintings")).data.files.find((f) => f.name === "notes.txt");
+  assert.equal((await user.post("/api/photos/move", { ids: [notes.id], folder: "/empty" })).data.moved, 1);
+  assert.ok((await user.get("/api/folders/files?id=%2Fempty")).data.files.some((f) => f.name === "notes.txt"));
+  assert.equal((await user.post("/api/photos/move", { ids: [box.files.get("/paintings").id.slice(3)], folder: "/empty" })).status, 400, "not a folder");
   for (const bad of [{ ids: [], folder: "" }, { ids: "x", folder: "" }, { ids: [sea.id] }])
     assert.equal((await user.post("/api/photos/move", bad)).status, 400);
   assert.equal((await user.post("/api/photos/move", { ids: [sea.id], folder: "/nothing" })).status, 404);

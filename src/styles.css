@@ -1358,3 +1358,349 @@ code {
     animation-duration: 3s;
   }
 }
+
+/* Galleries: a light blue bar with the galleries, rows split by thin lines */
+.gal-new {
+  margin: 4px 0 14px;
+  border-top: 0;
+  padding-top: 0;
+}
+.gal-item {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+}
+.gal-item:hover {
+  background: #c6dde7;
+}
+.folders > button.gal-item {
+  min-height: 0;
+  padding: 10px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.folders > button.gal-item span {
+  font-weight: 400;
+  font-size: 14px;
+  opacity: 0.75;
+}
+.gal-item[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+.gal-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 0;
+  border-bottom: 1px solid #dfe3e5;
+}
+.gal-row:first-child,
+.wanted + .gal-row {
+  padding-top: 0;
+}
+.gal-last {
+  border-bottom: 0;
+}
+.gal-row h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.admin .gal-name {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gal-row .gal-title {
+  font:
+    400 clamp(30px, 5vw, 44px)/1.1 "Caveat Brush",
+    cursive;
+  overflow-wrap: anywhere;
+}
+.gal-pencil {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pale);
+  color: var(--ink);
+}
+.gal-pencil:hover {
+  background: var(--yellow);
+}
+.gal-naming {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.gal-naming label {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin .gal-naming .big-name {
+  min-height: 56px;
+  border: 0;
+  border-bottom: 3px solid var(--ink);
+  border-radius: 0;
+  padding: 0 2px;
+  font:
+    400 clamp(28px, 5vw, 40px)/1 "Caveat Brush",
+    cursive;
+}
+.admin .gal-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.gal-actions small {
+  color: #6b7375;
+}
+.gal-delete {
+  margin-left: auto;
+}
+.gal-row .looks {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.gal-row .looks button {
+  min-height: 70px;
+  padding: 6px;
+  font-size: 21px;
+}
+@media (max-width: 1100px) {
+  .gal-row .looks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.gal-bg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+.gal-bg figure {
+  margin: 0;
+  width: 200px;
+}
+.gal-bg figure > img,
+.gal-bg figure > span {
+  display: block;
+  width: 200px;
+  height: 120px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--pale) center / cover;
+}
+.gal-bg figure > .night {
+  filter: brightness(0.42) saturate(0.75) hue-rotate(14deg);
+}
+.gal-bg figcaption {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.gal-works {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 16px 14px;
+}
+.gal-works > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gal-works .works-photo {
+  position: relative;
+}
+.gal-works .works-photo[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--yellow);
+}
+.gal-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 13px;
+}
+.gal-add {
+  height: 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 2px dashed var(--blue);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--blue);
+  font-weight: 700;
+}
+.gal-add:hover,
+.gal-add[aria-expanded="true"] {
+  background: #dcebf1;
+}
+.gal-spot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gal-spot > span {
+  width: 22px;
+  height: 16px;
+  border: 3px solid var(--yellow);
+  border-radius: 4px;
+}
+.gal-spot p {
+  flex: 1;
+  margin: 0;
+}
+.gal-hide {
+  align-self: flex-start;
+}
+.gal-empty {
+  margin: 0;
+}
+.spot-maker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 10px;
+  background: #dcebf1;
+}
+.spot-picture {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.spot-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.spot-old,
+.spot-new {
+  position: absolute;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.spot-old {
+  border: 2px dashed rgb(255 255 255 / 0.85);
+}
+.spot-new {
+  border: 3px solid var(--yellow);
+  box-shadow: 0 0 0 999px rgb(20 24 26 / 0.45);
+  cursor: move;
+}
+.spot-handle {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+}
+.spot-side {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spot-side p {
+  margin: 0;
+}
+.spot-side label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+}
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(20 24 26 / 0.55);
+}
+.modal {
+  width: min(900px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.35);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.modal-head h2 {
+  flex: 1;
+  margin: 0;
+}
+.modal-head label input {
+  display: none;
+}
+.modal-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pale);
+  font-size: 26px;
+  line-height: 1;
+}
+.modal-standard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #dfe3e5;
+}
+.modal-standard .grounds {
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+}
+.modal-standard .grounds span {
+  height: 44px;
+}

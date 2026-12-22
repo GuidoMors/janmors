@@ -626,12 +626,24 @@ input[type="file"] {
   transform: translate(-50%, 0);
 }
 
+/* the folders: a light blue panel of their own on the left, that stays in view while scrolling */
 .folders {
-  flex: 1 0 200px;
-  max-width: 260px;
+  flex: 1 0 220px;
+  max-width: 280px;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 14px;
+  background: #dcebf1;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
 }
 .admin .folders {
   gap: 4px;
+}
+.folders > button:not(.danger):not([aria-pressed="true"]):hover {
+  background: #c6dde7;
 }
 .folders > button:not(.danger) {
   min-height: 46px;
@@ -814,6 +826,8 @@ input[type="file"] {
   .folders {
     max-width: none;
     flex-basis: 100%;
+    position: static;
+    max-height: none;
   }
 }
 /* where it does not fit beside the photos (a phone, an iPad), the chosen photo stays in view at the bottom */

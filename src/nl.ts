@@ -129,6 +129,7 @@ export const nl: Record<string, string> = {
   "Selected photo": "Gekozen foto",
   "Paint on it": "Beschilderen",
   "Put in a gallery": "In een galerij zetten",
+  "Open in Dropbox": "Openen in Dropbox",
   "Delete photo": "Foto verwijderen",
   "Delete “{name}” from Dropbox? It also disappears from galleries.": "“{name}” uit Dropbox verwijderen? De foto verdwijnt ook uit galerijen.",
   "Keep photo": "Foto behouden",

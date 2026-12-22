@@ -75,6 +75,8 @@ test("connecting Dropbox and reading the photos", async () => {
   const sea = photos.find((p) => p.title === "wide sea");
   assert.equal(sea.width, 480);
   assert.equal(sea.folder, "/paintings");
+  assert.equal((await user.get(`/api/photos/${sea.id}/dropbox`)).location, "https://www.dropbox.com/home/Paintings?preview=wide%20sea.jpg");
+  assert.equal((await guest.get(`/api/photos/${sea.id}/dropbox`)).status, 401);
 });
 
 test("photos are served, but only ones we know", async () => {

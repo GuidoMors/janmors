@@ -142,6 +142,14 @@ const pathOf = async (env: Env, id: string) => {
   if (!p) throw new Problem(404, "That photo is no longer there.");
   return p.path_lower;
 };
+/** The photo on the Dropbox website. Paths start at the top of the owner's Dropbox (the app has full access). */
+export async function dropboxPage(env: Env, id: string) {
+  const p = await env.DB.prepare("SELECT path FROM photos WHERE id = ?1").bind(id).first<{ path: string }>();
+  if (!p) throw new Problem(404, "That photo is no longer there.");
+  const parts = p.path.split("/").slice(1),
+    name = parts.pop()!;
+  return `https://www.dropbox.com/home${parts.map((x) => "/" + encodeURIComponent(x)).join("")}?preview=${encodeURIComponent(name)}`;
+}
 const folderPath = async (env: Env, id: string) => {
   if (!id) return "";
   const f = await env.DB.prepare("SELECT path FROM folders WHERE path_lower = ?1").bind(id).first<{ path: string }>();

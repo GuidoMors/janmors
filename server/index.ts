@@ -242,6 +242,10 @@ app.patch("/api/photos/:id", async (c) => {
     .run();
   return c.json({});
 });
+app.get("/api/photos/:id/dropbox", async (c) => {
+  someone(c);
+  return c.redirect(await photos.dropboxPage(c.env, c.req.param("id")));
+});
 app.delete("/api/photos/:id", async (c) => {
   admin(c);
   await photos.removePhoto(c.env, c.req.param("id"));

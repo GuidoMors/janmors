@@ -309,7 +309,10 @@ export default function Photos() {
               <Link to={`/admin/galleries?add=${photo.id}`} className="b line">
                 {t("Put in a gallery")}
               </Link>
-              <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
+              <a href={`/api/photos/${encodeURIComponent(photo.id)}/dropbox`} target="_blank" rel="noopener" className="b line">
+              {t("Open in Dropbox")}
+            </a>
+            <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
               {isAdmin && ask !== "photo" && (
                 <button className="danger" onClick={() => setAsk("photo")}>
                   {t("Delete photo")}

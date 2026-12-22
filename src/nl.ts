@@ -309,6 +309,12 @@ export const nl: Record<string, string> = {
     "Staat dit aan, dan verschuift een vinger de afbeelding in plaats van te schilderen.",
   "Colour {n}, hold to replace": "Kleur {n}, houd vast om te vervangen",
   "Keep the current colour here": "Bewaar de huidige kleur hier",
+  "Move, resize and turn the layer": "Laag verplaatsen, schalen en draaien",
+  "Drag to move. Pull a corner or an edge to resize, the round handle to turn. Two fingers also resize and turn.":
+    "Sleep om te verplaatsen. Trek aan een hoek of rand om te schalen, aan het rondje om te draaien. Met twee vingers kan schalen en draaien ook.",
+  "This layer is empty.": "Deze laag is leeg.",
+  Reset: "Herstellen",
+  Done: "Klaar",
   "Remove stored colours": "Bewaarde kleuren verwijderen",
   "Stop removing colours": "Stoppen met kleuren verwijderen",
   "Remove colour {n}": "Kleur {n} verwijderen",

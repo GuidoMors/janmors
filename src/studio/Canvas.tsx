@@ -1,6 +1,7 @@
 // The painting table: layers, twelve brush strokes, colours, zoom with two fingers.
 import { Component, Fragment } from "react";
 import type { T } from "../i18n";
+import * as tf from "./transform";
 
 export interface StudioProps {
   src: string;
@@ -78,6 +79,8 @@ export default class Canvas extends Component<StudioProps, any> {
       size: 48,
       opacity: 90,
       erase: false,
+      /** the tool that moves, resizes and turns the chosen layer */
+      move: false,
       h: 221,
       s: 0.82,
       v: 0.63,
@@ -171,10 +174,41 @@ export default class Canvas extends Component<StudioProps, any> {
     this.oLayers = open("layers");
     this.oGear = open("gear");
     this.oShare = open("share");
-    this.tBrush = () => this.setState({ erase: false, panel: "" });
-    this.tErase = () => this.setState({ erase: true, panel: "" });
-    this.undo = () => this.step(this.und, this.red);
-    this.redo = () => this.step(this.red, this.und);
+    this.tBrush = () => {
+      this.tfEnd(true);
+      this.setState({ erase: false, move: false, panel: "" });
+    };
+    this.tErase = () => {
+      this.tfEnd(true);
+      this.setState({ erase: true, move: false, panel: "" });
+    };
+    this.tMove = () => {
+      if (this.state.move) return this.tfDone();
+      this.setState({ move: true, panel: "" });
+      if (this.tfBegin()) this.say("Drag to move. Pull a corner or an edge to resize, the round handle to turn. Two fingers also resize and turn.", 5000);
+    };
+    this.tfDone = () => {
+      this.tfEnd(true);
+      this.setState({ move: false });
+    };
+    this.tfReset = () => {
+      this.tfEnd(false);
+      this.tfBegin();
+    };
+    // undo first takes back changes that are not done yet
+    const back = (a, b) => () => {
+      if (this.tfo && !tf.still(this.tfo.p, this.tfo.box)) return this.tfReset();
+      this.tfEnd(false);
+      this.step(a, b);
+      if (this.state.move) this.tfBegin();
+    };
+    this.undo = back(this.und, this.red);
+    this.redo = back(this.red, this.und);
+    this.key = (e) => {
+      if (!this.state.move || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.key === "Escape") this.tfReset();
+      else if (e.key === "Enter") this.tfDone();
+    };
     this.insert = (name, c) => {
       if (this.state.L.length >= 12) return this.say("That is the most layers this picture can have.");
       this.dirtied = true;
@@ -206,6 +240,7 @@ export default class Canvas extends Component<StudioProps, any> {
     };
     this.dropLayer = () => {
       const l = this.cur();
+      if (this.tfo?.id === l.id && !l.lock) this.tfEnd(false);
       if (l.lock) return this.say("Unlock this layer before deleting it.");
       const L = this.state.L.filter((q) => q !== l);
       this.setState({ L, active: L[L.length - 1].id });
@@ -225,8 +260,10 @@ export default class Canvas extends Component<StudioProps, any> {
     this.clearLayer = () => {
       const l = this.cur();
       if (l.lock) return this.say("This layer is locked.");
+      this.tfEnd(false);
       this.keep(l.id);
       this.C[l.id] = this.mk();
+      if (this.state.move) this.tfBegin();
       this.paint();
       this.say("Layer cleared. Undo brings it back.");
     };
@@ -235,6 +272,10 @@ export default class Canvas extends Component<StudioProps, any> {
       this.setState({ panel: "", busy: true });
       this.say("Saving…", 60000);
       try {
+        if (this.tfo) {
+          this.tfEnd(true);
+          this.tfBegin();
+        }
         this.paint();
         const blob = await new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", 0.92));
         await this.props.onSave(blob, how);
@@ -259,6 +300,74 @@ export default class Canvas extends Component<StudioProps, any> {
     c.width = w || this.W;
     c.height = h || this.H;
     return c;
+  }
+  /** starts moving the chosen layer; false when it cannot be moved */
+  tfBegin() {
+    this.tfo = null;
+    const l = this.cur();
+    if (!l.eye) return (this.say("“{name}” is hidden.", 2800, { name: l.name }), this.frame(), false);
+    if (l.lock && !l.photo) return (this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name }), this.frame(), false);
+    if (l.photo && !this.C[l.id]) {
+      if (!this.photo.naturalWidth) return false;
+      // from now on the photo layer is pixels too, so it can move and undo like the others; the photo in Dropbox stays as it is
+      const c = this.mk();
+      c.getContext("2d")!.drawImage(this.photo, 0, 0, this.W, this.H);
+      this.C[l.id] = c;
+    }
+    const src = this.C[l.id],
+      box = l.photo ? { cx: this.W / 2, cy: this.H / 2, w: this.W, h: this.H } : tf.bounds(src);
+    if (!box) return (this.say("This layer is empty."), this.frame(), false);
+    this.tfo = { id: l.id, src, box, p: { x: box.cx, y: box.cy, sx: 1, sy: 1, r: 0 } };
+    this.paint();
+    return true;
+  }
+  /** stops moving: apply puts the layer's pixels where they now are, otherwise it goes back */
+  tfEnd(apply) {
+    const o = this.tfo;
+    if (!o) return;
+    this.tfo = null;
+    this.grip = null;
+    if (apply && !tf.still(o.p, o.box) && this.C[o.id] === o.src) {
+      this.keep(o.id);
+      const c = this.mk(),
+        g = c.getContext("2d")!;
+      g.imageSmoothingQuality = "high";
+      g.setTransform(...tf.matrix(o.p, o.box));
+      g.drawImage(o.src, 0, 0);
+      this.C[o.id] = c;
+      this.setState({ tick: this.state.tick + 1 });
+    }
+    this.paint();
+  }
+  /** the frame with handles around the layer being moved, drawn over the canvas */
+  frame() {
+    const svg = this.el?.querySelector("[data-tf]");
+    if (!svg) return;
+    const o = this.tfo;
+    if (!o) return void (svg.innerHTML = "");
+    const v = this.view,
+      on = (q) => `${(v.x + q[0] * v.s).toFixed(1)},${(v.y + q[1] * v.s).toFixed(1)}`,
+      c = tf.corners(o.p, o.box),
+      t = tf.turnHandle(o.p, o.box, 34 / v.s),
+      mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+      dot = (q, r) => {
+        const [x, y] = on(q).split(",");
+        return `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#1e6fd9" stroke-width="2"/>`;
+      },
+      [tx, ty] = on(t.to).split(",");
+    svg.innerHTML =
+      `<polygon points="${c.map(on).join(" ")}" fill="none" stroke="#fff" stroke-width="3" opacity=".8"/>` +
+      `<polygon points="${c.map(on).join(" ")}" fill="none" stroke="#1e6fd9" stroke-width="1.5"/>` +
+      `<polyline points="${on(t.from)} ${on(t.to)}" stroke="#1e6fd9" stroke-width="2"/>` +
+      c.map((q, i) => dot(mid(q, c[(i + 1) % 4]), 6)).join("") +
+      c.map((q) => dot(q, 9)).join("") +
+      `<circle cx="${tx}" cy="${ty}" r="11" fill="#1e6fd9" stroke="#fff" stroke-width="2"/>` +
+      `<path d="M${+tx - 5} ${+ty + 1}a5 5 0 1 1 3 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>`;
+  }
+  /** what is under the pointer while moving, with room for a finger on touch screens */
+  gripFor(e) {
+    const v = this.view;
+    return tf.gripAt(this.tfo.p, this.tfo.box, this.xy(e), (e.pointerType === "mouse" ? 12 : 26) / v.s, 34 / v.s);
   }
   cur() {
     return this.state.L.find((l) => l.id === this.state.active) || this.state.L[0];
@@ -303,14 +412,21 @@ export default class Canvas extends Component<StudioProps, any> {
       this.zoom(Math.exp(-e.deltaY * 0.0015), q[0], q[1]);
     };
     this.el.querySelector("[data-stage]").addEventListener("wheel", this.wheel, { passive: false });
+    addEventListener("keydown", this.key);
   }
   componentWillUnmount() {
     removeEventListener("beforeunload", this.guard);
+    removeEventListener("keydown", this.key);
     this.ro.disconnect();
     clearTimeout(this.nt);
     cancelAnimationFrame(this.raf);
   }
   componentDidUpdate(p, s) {
+    // moving follows the chosen layer
+    if (this.state.move && s.active !== this.state.active) {
+      this.tfEnd(true);
+      this.tfBegin();
+    }
     if (s.L !== this.state.L || s.panel !== this.state.panel) {
       this.paint();
       this.demos();
@@ -329,6 +445,7 @@ export default class Canvas extends Component<StudioProps, any> {
     const v = this.view,
       pct = Math.round((v.s / this.base) * 100);
     this.cv.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.s})`;
+    this.frame();
     if (pct !== this.state.pct) this.setState({ pct });
   }
   zoom(k, x, y) {
@@ -355,6 +472,7 @@ export default class Canvas extends Component<StudioProps, any> {
     } catch (x) {
       /* synthetic pointer */
     }
+    if (this.state.move) return this.moveDown(e);
     if (this.ptr.size === 2) {
       this.live = null;
       this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
@@ -386,7 +504,56 @@ export default class Canvas extends Component<StudioProps, any> {
     const [a, b] = [...this.ptr.values()];
     return [Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   }
+  moveDown(e) {
+    if (this.state.panel) {
+      this.ptr.delete(e.pointerId);
+      return this.setState({ panel: "" });
+    }
+    if (!this.tfo && !this.tfBegin()) return;
+    const o = this.tfo;
+    if (this.ptr.size === 2) {
+      const [a, b] = [...this.ptr.values()].map((q) => this.cxy(q));
+      this.grip = { two: true, p0: { ...o.p }, a, b };
+    } else if (this.ptr.size === 1) this.grip = { g: this.gripFor(e), p0: { ...o.p }, q0: this.xy(e) };
+  }
+  /** a point on the stage, in canvas pixels */
+  cxy(q) {
+    const v = this.view;
+    return [(q[0] - v.x) / v.s, (q[1] - v.y) / v.s];
+  }
+  moveMove(e) {
+    const o = this.tfo,
+      stage = e.currentTarget;
+    if (!this.ptr.has(e.pointerId)) {
+      // on a computer the pointer shows what a drag will do
+      if (o && e.pointerType === "mouse") {
+        const g = this.gripFor(e),
+          a = (Math.round(((o.p.r * 180) / Math.PI + (g.kind === "corner" ? (g.ix * g.iy > 0 ? 45 : 135) : g.ix ? 0 : 90)) / 45) * 45 + 360) % 180;
+        stage.style.cursor = g.kind === "move" ? "move" : g.kind === "turn" ? "grab" : ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"][a / 45];
+      }
+      return;
+    }
+    this.ptr.set(e.pointerId, this.sp(e));
+    const k = this.grip;
+    if (!o || !k) return;
+    if (k.two && this.ptr.size === 2) {
+      const [a, b] = [...this.ptr.values()].map((q) => this.cxy(q));
+      o.p = tf.pinch(k.p0, k.a, k.b, a, b);
+    } else if (!k.two) o.p = tf.drag(k.p0, o.box, k.g, k.q0, this.xy(e), e.shiftKey);
+    this.dirty();
+  }
+  moveUp(e) {
+    this.ptr.delete(e.pointerId);
+    const o = this.tfo;
+    // from two fingers to one: the one left goes on moving, without a jump
+    if (o && this.ptr.size === 1) {
+      const q = this.cxy([...this.ptr.values()][0]);
+      this.grip = { g: { kind: "move", ix: 0, iy: 0 }, p0: { ...o.p }, q0: q };
+    } else if (!this.ptr.size) this.grip = null;
+    if (o && !this.ptr.size && !tf.still(o.p, o.box)) this.dirtied = true;
+  }
   onMove(e) {
+    if (this.state.move) return this.moveMove(e);
     if (!this.ptr.has(e.pointerId)) return;
     this.ptr.set(e.pointerId, this.sp(e));
     if (this.ptr.size === 2 && this.pin) {
@@ -418,6 +585,7 @@ export default class Canvas extends Component<StudioProps, any> {
     this.dirty();
   }
   onUp(e) {
+    if (this.state.move) return this.moveUp(e);
     this.ptr.delete(e.pointerId);
     this.pan = null;
     if (this.ptr.size < 2) this.pin = null;
@@ -653,7 +821,15 @@ export default class Canvas extends Component<StudioProps, any> {
     g.fillRect(0, 0, this.W, this.H);
     this.state.L.forEach((l) => {
       if (!l.eye) return;
-      if (l.photo) {
+      const o = this.tfo;
+      if (o && o.id === l.id) {
+        g.save();
+        g.setTransform(...tf.matrix(o.p, o.box));
+        g.drawImage(o.src, 0, 0);
+        g.restore();
+        return;
+      }
+      if (l.photo && !this.C[l.id]) {
         if (this.photo.naturalWidth) g.drawImage(this.photo, 0, 0, this.W, this.H);
         return;
       }
@@ -665,13 +841,14 @@ export default class Canvas extends Component<StudioProps, any> {
         g.drawImage(this.tmp, 0, 0);
       } else g.drawImage(this.C[l.id], 0, 0);
     });
+    this.frame();
     if (!this.live)
       this.el.querySelectorAll("[data-thumb]").forEach((c: any) => {
         const t = c.getContext("2d"),
           l = this.state.L.find((q) => q.id === +c.dataset.thumb);
         if (!l) return;
         t.clearRect(0, 0, 64, 48);
-        const m = l.photo ? this.photo : this.C[l.id];
+        const m = this.C[l.id] || (l.photo ? this.photo : null);
         if (m && (m.naturalWidth || m.width)) {
           const k = Math.min(64 / this.W, 48 / this.H);
           t.drawImage(m, 32 - (this.W * k) / 2, 24 - (this.H * k) / 2, this.W * k, this.H * k);
@@ -749,10 +926,16 @@ export default class Canvas extends Component<StudioProps, any> {
       oShare: this.oShare,
       tBrush: this.tBrush,
       tErase: this.tErase,
-      brushOn: s.erase ? "false" : "true",
-      eraseOn: s.erase ? "true" : "false",
-      brushBox: box(!s.erase),
-      eraseBox: box(s.erase),
+      tMove: this.tMove,
+      tfDone: this.tfDone,
+      tfReset: this.tfReset,
+      moving: s.move,
+      brushOn: !s.erase && !s.move ? "true" : "false",
+      eraseOn: s.erase && !s.move ? "true" : "false",
+      moveOn: s.move ? "true" : "false",
+      brushBox: box(!s.erase && !s.move),
+      eraseBox: box(s.erase && !s.move),
+      moveBox: box(s.move),
       pColor: s.panel === "color",
       pStroke: s.panel === "stroke",
       pLayers: s.panel === "layers",
@@ -923,7 +1106,18 @@ export default class Canvas extends Component<StudioProps, any> {
   }
   render() {
     const v = this.renderVals(),
-      t = this.props.t;
+      t = this.props.t,
+      pill = (main: boolean): any => ({
+        minHeight: "44px",
+        padding: "0 20px",
+        borderRadius: "22px",
+        border: "2px solid #fff",
+        background: main ? "#fff" : "rgba(12,18,32,.55)",
+        color: main ? "#20242c" : "#fff",
+        font: "inherit",
+        fontWeight: 700,
+        boxShadow: "0 2px 10px rgba(0,0,0,.45)",
+      });
     return (
       <div
         ref={v.setRoot}
@@ -943,10 +1137,25 @@ export default class Canvas extends Component<StudioProps, any> {
           onPointerMove={v.move}
           onPointerUp={v.up}
           onPointerCancel={v.up}
-          style={{ position: "absolute", inset: "0", overflow: "hidden", touchAction: "none", cursor: "crosshair" }}
+          style={{ position: "absolute", inset: "0", overflow: "hidden", touchAction: "none", cursor: v.moving ? "move" : "crosshair" }}
         >
           <canvas data-cv="1" style={{ position: "absolute", left: "0", top: "0", transformOrigin: "0 0", boxShadow: "0 0 0 1px #14181a" }} />
+          <svg
+            data-tf="1"
+            aria-hidden="true"
+            style={{ position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", overflow: "visible" }}
+          />
         </div>
+        {v.moving && (
+          <div style={{ position: "absolute", left: "50%", bottom: "calc(var(--bar) + 16px)", transform: "translateX(-50%)", display: "flex", gap: "8px", zIndex: 2 }}>
+            <button onClick={v.tfReset} style={pill(false)}>
+              {t("Reset")}
+            </button>
+            <button onClick={v.tfDone} style={pill(true)}>
+              {t("Done")}
+            </button>
+          </div>
+        )}
         <header
           style={{
             position: "absolute",
@@ -1134,6 +1343,32 @@ export default class Canvas extends Component<StudioProps, any> {
             >
               <path d="M4 18L16 5l8 5L13 23H7Z" fill="currentColor" strokeWidth="1.5" />
               <path d="M9 12.500l8 5.500" stroke="#26304a" strokeWidth="1.800" />
+            </svg>
+          </button>
+          <button
+            onClick={v.tMove}
+            aria-label={t("Move, resize and turn the layer")}
+            title={t("Move, resize and turn the layer")}
+            aria-pressed={v.moveOn}
+            style={v.moveBox}
+          >
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
+            >
+              <path d="M6 8h14v14H6Z" strokeDasharray="3 3" />
+              <rect x="3.500" y="5.500" width="5" height="5" fill="currentColor" strokeWidth="1" />
+              <rect x="17.500" y="19.500" width="5" height="5" fill="currentColor" strokeWidth="1" />
+              <path d="M17 4.500a6 6 0 0 1 7 6" />
+              <path d="M24 7l0 3.800-3.600-.8" />
             </svg>
           </button>
           <div className="studio-gap" style={{ width: "18px" }} />

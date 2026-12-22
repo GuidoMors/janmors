@@ -1,9 +1,10 @@
 // The photos in Dropbox: folders, moving, uploading, titles.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
 import { photoSrc } from "../../shared/show";
 import { api } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
 import { forUpload } from "./picture";
+import { startSweep } from "./sweep";
 
 export default function Photos() {
   const { t, isAdmin, photos, folders, refresh, adjust, state, attempt, say } = useAdmin();
@@ -137,11 +138,38 @@ export default function Photos() {
     if (done === ids.length) setMany(null);
     else setMany(new Set(ids.slice(done)));
   };
-  const pick = (id: string) => {
+  // choosing many: Shift chooses everything since the last tap, and a box dragged over the tiles chooses what it touches
+  const anchor = useRef(""),
+    swept = useRef<() => boolean>(() => false),
+    [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null),
+    order = [...list.slice(0, max).map((p) => p.id), ...(list.length <= max ? others.map((f) => f.id) : [])];
+  const pick = (id: string, shift = false) => {
+    if (swept.current()) return; // the click at the end of a box
     if (!many) return setSel(id);
-    const next = new Set(many);
-    if (!next.delete(id)) next.add(id);
+    const next = new Set(many),
+      a = order.indexOf(anchor.current),
+      b = order.indexOf(id);
+    if (shift && a >= 0 && b >= 0) order.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => next.add(x));
+    else {
+      if (!next.delete(id)) next.add(id);
+      anchor.current = id;
+    }
     setMany(next);
+  };
+  const sweepDown = (e: Press<HTMLElement>) => {
+    swept.current = () => false;
+    if (!many || e.button !== 0 || e.shiftKey) return;
+    const on = ((e.target as HTMLElement).closest("[data-id]") as HTMLElement | null)?.dataset.id,
+      mouse = e.pointerType === "mouse";
+    // with a mouse, a chosen photo is dragged onto a folder instead
+    if (mouse && on && many.has(on)) return;
+    if (mouse) e.preventDefault();
+    const base = [...many],
+      off = !mouse && !!on && many.has(on);
+    swept.current = startSweep(e.nativeEvent, e.currentTarget, {
+      choose: (inside) => setMany(new Set(off ? base.filter((i) => !inside.has(i)) : [...base, ...inside])),
+      box: setBox,
+    });
   };
   /** dragging a chosen photo takes the other chosen ones along */
   const dragged = (id: string) => (many?.has(id) ? [...many] : [id]);
@@ -301,20 +329,22 @@ export default function Photos() {
             />
           )}
         </section>
-        <section aria-label={t("Photos")} className="photos">
+        <section aria-label={t("Photos")} className={"photos" + (many ? " many" : "")} onPointerDown={sweepDown}>
+          {box && <div className="sweep-box" style={box} />}
           {!list.length && !others.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
           {list.slice(0, max).map((p) => (
             <button
               key={p.id}
               aria-pressed={many ? many.has(p.id) : p.id === sel}
-              onClick={() => pick(p.id)}
-              draggable
+              data-id={p.id}
+              onClick={(e) => pick(p.id, e.shiftKey)}
+              draggable={!many || many.has(p.id)}
               onDragStart={(e) => {
                 e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(p.id)));
                 e.dataTransfer.effectAllowed = "move";
               }}
             >
-              <img loading="lazy" alt="" src={photoSrc(p, "s")} />
+              <img loading="lazy" alt="" draggable={false} src={photoSrc(p, "s")} />
               <span>{p.title}</span>
             </button>
           ))}
@@ -325,8 +355,9 @@ export default function Photos() {
                 className="photos-file"
                 title={t("{name} (not a photo)", { name: f.name })}
                 aria-pressed={many ? many.has(f.id) : f.id === sel}
-                onClick={() => pick(f.id)}
-                draggable
+                data-id={f.id}
+                onClick={(e) => pick(f.id, e.shiftKey)}
+                draggable={!many || many.has(f.id)}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(f.id)));
                   e.dataTransfer.effectAllowed = "move";
@@ -384,7 +415,11 @@ export default function Photos() {
           {many && (
             <>
               <strong>{t(many.size === 1 ? "1 photo chosen" : "{n} photos chosen", { n: many.size })}</strong>
-              <p>{t("Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.")}</p>
+              <p>
+                {t(
+                  "Tap photos to choose them, or drag a box over them; with Shift you choose everything in between. Then pick where they go, or drag them onto a folder.",
+                )}
+              </p>
               <MoveTo ids={[...many]} busy={busy} onMove={move} />
               {isAdmin && ask !== "many" && (
                 <button className="danger" disabled={!chosenPhotos.length || !!busy} onClick={() => setAsk("many")}>

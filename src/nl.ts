@@ -101,6 +101,8 @@ export const nl: Record<string, string> = {
   "Inside “{name}”": "In “{name}”",
   "Choose several": "Meerdere kiezen",
   "Stop choosing": "Klaar met kiezen",
+  "Tap photos to choose them, or drag a box over them; with Shift you choose everything in between. Then pick where they go, or drag them onto a folder.":
+    "Tik op foto's om ze te kiezen, of sleep er een kader overheen; met Shift kies je alles ertussen. Kies dan waar ze heen gaan, of sleep ze naar een map.",
   "{name} (not a photo)": "{name} (geen foto)",
   "This is not a photo: it can only be moved to another folder.": "Dit is geen foto: je kunt het alleen naar een andere map verplaatsen.",
   "Photo tools": "Fotogereedschap",
@@ -114,8 +116,6 @@ export const nl: Record<string, string> = {
   "Chosen photos": "Gekozen foto's",
   "1 photo chosen": "1 foto gekozen",
   "{n} photos chosen": "{n} foto's gekozen",
-  "Tap photos to choose them, then pick where they go. On a computer you can also drag them onto a folder.":
-    "Tik op foto's om ze te kiezen en kies dan waar ze heen gaan. Op een computer kun je ze ook naar een map slepen.",
   "Move to": "Verplaatsen naar",
   "Choose a folder": "Kies een map",
   "The top of Dropbox": "Bovenaan in Dropbox",

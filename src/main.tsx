@@ -4,6 +4,7 @@ import "./styles.css";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import Loodsloper from "./loodsloper/Loodsloper";
+import { retryPictures } from "./retry";
 import { usePlace } from "./router";
 
 const Admin = lazy(() => import("./admin/Admin"));
@@ -22,6 +23,7 @@ function App() {
 // passwords must not travel over plain http; only this computer and addresses in numbers may, for testing
 if (location.protocol === "http:" && !/^(localhost|[\d.]+)$/.test(location.hostname)) location.replace(location.href.replace("http:", "https:"));
 
+retryPictures();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

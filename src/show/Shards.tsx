@@ -202,6 +202,11 @@ export default class Shards extends LookBase {
       this.wake();
     }
   }
+  /** a picture that failed came back: cut it up again */
+  pictureBack() {
+    for (const w of this.items) delete w.d;
+    this.begin();
+  }
   componentWillUnmount() {
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.araf);

@@ -37,22 +37,41 @@ export abstract class LookBase extends Component<LookProps, any> {
   outside(s: Spot, e?: any) {
     this.props.onEnter(s.to, e?.clientX === undefined ? undefined : { clientX: e.clientX, clientY: e.clientY });
   }
+  /** pictures that failed and loaded later, at the address that worked (see retry.ts) */
+  back: Record<string, string> = {};
   pictures() {
     const all = new Map<string, string>();
     for (const w of this.props.works) {
-      all.set(w.k, w.src);
-      for (const s of w.spots) all.set(s.cover.k, s.cover.src);
+      all.set(w.k, this.back[w.src] ?? w.src);
+      for (const s of w.spots) all.set(s.cover.k, this.back[s.cover.src] ?? s.cover.src);
     }
     return [...all];
   }
+  /** a background picture that fails says nothing, so a hidden copy of each picture notices instead */
+  watch = (el: HTMLElement | null) => {
+    if (!el) return;
+    const on = (e: Event) => {
+      const { from, to } = (e as CustomEvent).detail;
+      if (!this.pictures().some(([, src]) => src.startsWith(from))) return;
+      this.back[from] = to;
+      this.forceUpdate();
+      this.pictureBack?.();
+    };
+    window.addEventListener("picture-back", on);
+    return () => window.removeEventListener("picture-back", on);
+  };
   /** gives every picture a class, i-<key>, with the picture as its background */
   styles() {
+    const all = this.pictures();
     return (
-      <style>
-        {this.pictures()
-          .map(([k, src]) => `.i-${k}{background-image:url(${src})}`)
-          .join("")}
-      </style>
+      <>
+        <style>{all.map(([k, src]) => `.i-${k}{background-image:url(${src})}`).join("")}</style>
+        <div aria-hidden="true" ref={this.watch} style={{ display: "none" }}>
+          {all.map(([k, src]) => (
+            <img key={k} alt="" src={src} />
+          ))}
+        </div>
+      </>
     );
   }
   /** the same pictures as hidden images, for the looks that draw on a canvas */

@@ -188,6 +188,10 @@ export default class Over extends LookBase {
         }
     }
   }
+  /** a picture that failed came back: paint again */
+  pictureBack() {
+    this.dirty();
+  }
   dirty() {
     if (!this.raf)
       this.raf = requestAnimationFrame(() => {

@@ -1195,23 +1195,6 @@ input[type="file"] {
   place-items: center;
   font-weight: 700;
 }
-.rooms {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 28px 24px;
-}
-.rooms > div {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.rooms > .wide {
-  grid-column: 1 / -1;
-  padding: 0 18px 18px;
-  border-radius: 12px;
-  background: #f3f5f5;
-}
 .rooms-photo {
   position: relative;
   aspect-ratio: 4 / 3;
@@ -1745,4 +1728,374 @@ code {
 }
 .modal-standard .grounds span {
   height: 44px;
+}
+
+/* Loodsloper: the map of the loods */
+.loods-head {
+  align-items: center;
+}
+.admin header.loods-head h1 {
+  margin-right: 8px;
+}
+.loods-floors {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.loods-floors button {
+  min-height: 40px;
+  white-space: nowrap;
+}
+.loods-find {
+  position: relative;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.loods-find input {
+  width: 100%;
+}
+.loods-found {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 30px rgb(20 24 26 / 0.25);
+}
+.loods-found button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+}
+.loods-found button:hover {
+  background: #dcebf1;
+}
+.loods-found small {
+  font-weight: 400;
+  color: #6b7375;
+}
+.loods-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 14px;
+  color: #4a5356;
+}
+.loods-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lmap-dot {
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--blue);
+  border-radius: 50%;
+  background: #fff;
+  box-sizing: border-box;
+}
+.lmap-dot.painted {
+  border-color: var(--ink);
+  background: var(--yellow);
+}
+.loods-page {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+.loods-map {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  border-radius: 14px;
+  background: #f4f7f8;
+}
+.lmap {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lmap.editing {
+  touch-action: none;
+}
+.lmap svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.lmap path {
+  fill: none;
+  stroke: #7fa6b8;
+  stroke-width: 1.6px;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.lmap-room {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--blue);
+  background: rgb(220 235 241 / 0.85);
+}
+.lmap-room > span {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--blue);
+  pointer-events: none;
+}
+.lmap-room > span.br {
+  left: auto;
+  top: auto;
+  right: 6px;
+  bottom: 4px;
+}
+.lmap-room.stairs {
+  border: 1.5px solid #8fb1c1;
+  background: repeating-linear-gradient(0deg, #9fbfcd 0 2px, #dcebf1 2px 7px);
+}
+.lmap-room.void {
+  border: 1.5px dashed #8fb1c1;
+  background: #f4f7f8;
+}
+.lmap-room.out {
+  border: 1.5px dashed #9cbf7e;
+  border-radius: 10px;
+  background: #e4f0d8;
+}
+.lmap-room.label {
+  border: 0;
+  background: transparent;
+}
+.editing .lmap-room {
+  cursor: move;
+}
+.editing .lmap-room.label {
+  outline: 1px dashed #8fb1c1;
+}
+.lmap-room.picked {
+  outline: 3px solid var(--yellow);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.lmap-grip {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+  box-sizing: border-box;
+  cursor: nwse-resize;
+  z-index: 2;
+}
+.lmap-node {
+  position: absolute;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 3px solid var(--blue);
+  border-radius: 50%;
+  background: #fff;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.lmap-node:hover {
+  transform: scale(1.2);
+}
+.lmap-node.painted {
+  border-color: var(--ink);
+  background: var(--yellow);
+}
+.lmap-node.on {
+  border: 4px solid var(--yellow);
+  background: var(--ink);
+  box-shadow: 0 0 0 4px rgb(20 24 26 / 0.2);
+}
+.editing .lmap-node {
+  cursor: grab;
+}
+.lmap-count {
+  position: absolute;
+  right: -10px;
+  top: -10px;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  font: 700 11px/1 inherit;
+  font-style: normal;
+}
+.loods-legend .lmap-count {
+  position: static;
+}
+.lmap-name {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.85);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lmap-node:hover .lmap-name,
+.lmap-node:focus-visible .lmap-name,
+.lmap-node.on .lmap-name,
+.names .lmap-name {
+  display: block;
+}
+.lmap-node.on .lmap-name {
+  background: var(--ink);
+  color: #fff;
+}
+.loods-side {
+  flex: 1 1 340px;
+  max-width: 400px;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.loods-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.loods-title > div {
+  flex: 1;
+}
+.loods-title small,
+.loods-small {
+  font-size: 13px;
+  color: #4a5356;
+}
+.loods-title h2 {
+  margin: 2px 0 0;
+  font:
+    400 32px/1.05 "Caveat Brush",
+    cursive;
+}
+.loods-title .chosen-close {
+  display: block;
+  flex: 0 0 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pale);
+  font-size: 24px;
+}
+.loods-box {
+  padding: 12px;
+  border: 1px solid #dfe3e5;
+  border-radius: 12px;
+}
+.admin .loods-box {
+  gap: 10px;
+}
+.loods-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.loods-chip {
+  padding: 3px 8px;
+  border-radius: 10px;
+  background: var(--pale);
+  color: #4a5356;
+  font-size: 12px;
+  font-weight: 700;
+}
+.loods-chip.painted {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.loods-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.loods-chips button {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: #dcebf1;
+  font-weight: 600;
+}
+.loods-chips button:hover {
+  background: #c6dde7;
+}
+.loods-hint {
+  margin: 0;
+  font-size: 15px;
+}
+.loods-side label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+.loods-side label.loods-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.admin .loods-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.loods-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.loods-line span {
+  flex: 1;
+}
+.loods-reset {
+  align-self: flex-start;
+}
+.modal .boxes {
+  margin: 0;
 }

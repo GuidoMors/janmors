@@ -1,4 +1,5 @@
 import type { Box, Gallery, Photo, Show } from "../shared/show";
+import type { LoodsMap } from "./admin/loodsMap";
 import type { Lang } from "./i18n";
 
 export interface User {
@@ -84,6 +85,8 @@ export const api = {
   paintRoom: (key: string, photo: string) => send("PUT", `/rooms/${key}`, { photo }),
   showRoom: (key: string, show: boolean) => send("PUT", `/rooms/${key}`, { show }),
   saveOpenings: (key: string, openings: { b: Box; gallery: string }[]) => send("PUT", `/rooms/${key}/openings`, { openings }),
+  map: () => send<{ map: Partial<LoodsMap> | null; version: number }>("GET", "/map"),
+  saveMap: (map: LoodsMap, version: number) => send<{ version: number }>("PUT", "/map", { map, version }),
 
   users: () => send<{ users: Omit<User, "lang">[] }>("GET", "/users"),
   makeUser: (u: { name: string; email: string; password: string; role: User["role"] }) => send<{ id: string }>("POST", "/users", u),

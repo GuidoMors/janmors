@@ -4,6 +4,7 @@ import { checkPassword, hashPassword, login, newId, sha256, userFor, verifyPassw
 import * as dropbox from "./dropbox";
 import { Problem, type Env, type User } from "./env";
 import * as galleries from "./galleries";
+import * as map from "./map";
 import * as photos from "./photos";
 import { ensureSchema } from "./schema";
 
@@ -313,6 +314,17 @@ app.put("/api/rooms/:key/openings", async (c) => {
   someone(c);
   await galleries.setOpenings(c.env, c.req.param("key"), (await body(c)).openings);
   return c.json({});
+});
+
+// the map of the loods on the Loodsloper page
+app.get("/api/map", async (c) => {
+  someone(c);
+  return c.json(await map.get(c.env));
+});
+app.put("/api/map", async (c) => {
+  someone(c);
+  const b = await body(c);
+  return c.json(await map.save(c.env, b.map, b.version));
 });
 
 app.all("/api/*", (c) => c.json({ error: "This does not exist." }, 404));

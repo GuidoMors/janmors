@@ -33,8 +33,12 @@ export default function Paint() {
       else if (state === "no-dropbox") go("/admin/photos", null, true);
     } else if (VIEWS[room])
       void attempt(async () => {
-        const src = (await api.rooms()).painted[room]?.src ?? `/rooms/${room}.webp`;
-        setTable({ src, ...(await measure(src)), title: roomName(room, t), room });
+        const [r, m] = await Promise.all([api.rooms(), api.map()]);
+        const src = r.painted[room]?.src ?? `/rooms/${room}.webp`,
+          // a name given on the map of the loods goes first
+          given = m.map?.names?.[room.replace(/-(main|reverse)$/, "")];
+        const title = given ? (room.endsWith("-main") ? given : t("{name}, looking back", { name: given })) : roomName(room, t);
+        setTable({ src, ...(await measure(src)), title, room });
       });
   }, [table, photo, room, photos, state]);
 

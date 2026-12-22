@@ -78,10 +78,7 @@ test("connecting Dropbox and reading the photos", async () => {
   assert.equal((await user.get(`/api/photos/${sea.id}/dropbox`)).location, "https://www.dropbox.com/home/Paintings?preview=wide%20sea.jpg");
   assert.equal((await guest.get(`/api/photos/${sea.id}/dropbox`)).status, 401);
   // every file in a folder, photo or not
-  assert.deepEqual(
-    (await user.get("/api/folders/files?id=%2Fpaintings")).data.files.map((f) => f.name).sort(),
-    ["face.png", "wide sea.jpg"],
-  );
+  assert.deepEqual((await user.get("/api/folders/files?id=%2Fpaintings")).data.files.map((f) => f.name).sort(), ["face.png", "wide sea.jpg"]);
   assert.ok((await user.get("/api/folders/files?id=")).data.files.some((f) => f.name === "notes.txt"));
 });
 
@@ -288,6 +285,35 @@ test("galleries", async () => {
   for (const bad of [{ look: "x" }, { bg: "url(x)" }, { works: [{ photo: 1, spots: [] }] }, { works: [{ photo: "a", spots: [{ b: [0, 0, 2, 1], to: "x" }] }] }])
     assert.equal((await user.put("/api/galleries/other-one", { ...deep, ...bad })).status, 400, JSON.stringify(bad));
   assert.equal((await user.put("/api/galleries/other-one", { ...deep, name: " " })).status, 400);
+});
+
+test("the map of the loods is saved whole, and nobody overwrites someone else", async () => {
+  const map = {
+    floors: [{ id: "g", name: "Begane grond", vb: [0, 0, 700, 400], rooms: [{ r: [10, 10, 200, 100], label: "De loods", kind: "room", extra: "no" }] }],
+    nodes: { begin: { f: "g", x: 20.04, y: 30 } },
+    edges: [["begin", "entrance"]],
+    names: { begin: "  Voordeur  ", entrance: " " },
+  };
+  assert.equal((await guest.get("/api/map")).status, 401);
+  assert.deepEqual((await user.get("/api/map")).data, { map: null, version: 0 });
+  const first = await user.put("/api/map", { map, version: 0 });
+  assert.equal(first.status, 200);
+  const got = (await admin.get("/api/map")).data;
+  assert.equal(got.version, first.data.version);
+  assert.deepEqual(got.map.floors[0].rooms[0], { r: [10, 10, 200, 100], label: "De loods", kind: "room" });
+  assert.deepEqual(got.map.nodes.begin, { f: "g", x: 20, y: 30 });
+  assert.deepEqual(got.map.names, { begin: "Voordeur" });
+  // a page that started from the older map is told so
+  assert.equal((await admin.put("/api/map", { map, version: 0 })).status, 409);
+  assert.equal((await admin.put("/api/map", { map, version: got.version })).status, 200);
+  for (const bad of [
+    { floors: [] },
+    { nodes: { begin: { f: "nowhere", x: 1, y: 1 } } },
+    { edges: [["a"]] },
+    { floors: [{ ...map.floors[0], rooms: [{ r: [1, 2, 3], label: "", kind: "room" }] }] },
+  ])
+    assert.equal((await admin.put("/api/map", { map: { ...map, ...bad }, version: 0 })).status, 400, JSON.stringify(bad));
+  assert.equal((await guest.put("/api/map", { map, version: 0 })).status, 401);
 });
 
 test("Loodsloper: painted rooms and places that open a gallery", async () => {

@@ -124,7 +124,34 @@ export default function Loodsloper() {
       o: KeyframeAnimationOptions = { duration: 900, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" },
       W = root.current!.clientWidth;
     let list: Animation[];
-    if (from) {
+    if (from && !back) {
+      // footsteps: walking toward the doorway, the picture bobs a little with each step, and the next photo comes on as you arrive
+      const r = root.current!.getBoundingClientRect(),
+        p = A.current.querySelector("img")!.getBoundingClientRect(),
+        x = p.left - r.left + from[0] * p.width,
+        y = p.top - r.top + from[1] * p.height,
+        qx = (W / 2 - x) * 0.6,
+        qy = (r.height / 2 - y) * 0.6;
+      A.current.style.transformOrigin = `${x}px ${y}px`;
+      B.current.style.transformOrigin = "50% 50%";
+      const steps: KeyframeAnimationOptions = { duration: 1300, fill: "forwards" };
+      list = [
+        A.current.animate(
+          [
+            { transform: "translate(0px, 0px) scale(1)", opacity: 1, filter: "blur(0px)" },
+            { transform: `translate(${qx * 0.25}px, ${qy * 0.25 - 9}px) scale(1.12)`, offset: 0.25 },
+            { transform: `translate(${qx * 0.5}px, ${qy * 0.5 + 6}px) scale(1.25)`, opacity: 1, offset: 0.5 },
+            { transform: `translate(${qx * 0.75}px, ${qy * 0.75 - 7}px) scale(1.4)`, opacity: 0.3, filter: "blur(2px)", offset: 0.75 },
+            { transform: `translate(${qx}px, ${qy}px) scale(1.55)`, opacity: 0, filter: "blur(3px)" },
+          ],
+          { ...steps, easing: "cubic-bezier(.4,0,.5,1)" },
+        ),
+        B.current.animate(
+          [{ transform: "translateY(4px) scale(1.3)" }, { transform: "translateY(-6px) scale(1.12)", offset: 0.75 }, { transform: "translateY(0px) scale(1)" }],
+          { ...steps, easing: "cubic-bezier(.4,0,.3,1)" },
+        ),
+      ];
+    } else if (from) {
       A.current.style.transformOrigin = `${from[0] * 100}% ${from[1] * 100}%`;
       list = [
         A.current.animate(

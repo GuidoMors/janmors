@@ -2,6 +2,19 @@
 import { Component, Fragment } from "react";
 import type { T } from "../i18n";
 import * as tf from "./transform";
+import { dropDraft, getDraft, holdOn, putDraft, type Draft, type DraftLayer } from "./keep";
+
+/** iPads and phones get less room: their browsers stop drawing canvases that together pass a few hundred MB */
+const SMALL =
+  typeof navigator !== "undefined" &&
+  (/iPad|iPhone|iPod|Android/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+    ((navigator as any).deviceMemory ?? 8) < 4);
+const SIDE = SMALL ? 3072 : 4096,
+  /** bytes for all layers together, and for what undo keeps */
+  ROOM = SMALL ? 300e6 : 1000e6,
+  UNDO = SMALL ? 60e6 : 300e6;
+type Box4 = number[];
 
 export interface StudioProps {
   src: string;
@@ -9,8 +22,13 @@ export interface StudioProps {
   height: number;
   title: string;
   room: boolean;
+  /** where this painting is kept on the device while you work: "photo:<id>" or "room:<view>" */
+  draft: string;
+  /** a smaller picture of the same photo, for when the large one cannot be shown */
+  fallback?: string;
   t: T;
-  onSave: (picture: Blob, how: "room" | "new") => Promise<void>;
+  /** "queued" when there was no internet: then it waits on the device */
+  onSave: (picture: Blob, how: "room" | "new") => Promise<void | "queued">;
   onLeave: () => void;
 }
 
@@ -18,10 +36,17 @@ export default class Canvas extends Component<StudioProps, any> {
   [key: string]: any;
   constructor(p: StudioProps) {
     super(p);
-    const q = Math.min(1, 2048 / Math.max(p.width, p.height));
+    const q = SIDE / Math.max(p.width, p.height);
     this.W = Math.round(p.width * q);
     this.H = Math.round(p.height * q);
     this.unit = Math.max(this.W, this.H) / 1024;
+    // the screen, a stroke being drawn, a spare and the photo take four canvases; layers get what is left
+    this.most = Math.max(3, Math.min(12, Math.floor(ROOM / (this.W * this.H * 4)) - 3));
+    /** per layer: how often it changed, and which of those changes is kept on the device */
+    this.ver = {};
+    this.kept = {};
+    this.pngs = {};
+    this.keptOk = true;
     this.B = [
       "Round",
       "Soft air",
@@ -93,6 +118,8 @@ export default class Canvas extends Component<StudioProps, any> {
       pen: false,
       pct: 100,
       tick: 0,
+      /** a painting kept on this device from before, waiting for: go on, or start again */
+      resume: null,
       L: [
         { id: 0, name: this.props.t("Photo"), lock: true, eye: true, photo: true },
         { id: 1, name: this.props.t("Layer {n}", { n: 1 }), lock: false, eye: true },
@@ -210,10 +237,11 @@ export default class Canvas extends Component<StudioProps, any> {
       else if (e.key === "Enter") this.tfDone();
     };
     this.insert = (name, c) => {
-      if (this.state.L.length >= 12) return this.say("That is the most layers this picture can have.");
+      if (this.state.L.length > this.most) return this.say("That is the most layers this picture can have.");
       this.dirtied = true;
       const id = this.nid++;
       this.C[id] = c;
+      this.bump(id);
       const L = [...this.state.L],
         i = L.findIndex((l) => l.id === this.state.active);
       L.splice(i + 1, 0, { id, name: name || this.props.t("Layer {n}", { n: id }), lock: false, eye: true });
@@ -278,9 +306,15 @@ export default class Canvas extends Component<StudioProps, any> {
         }
         this.paint();
         const blob = await new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", 0.92));
-        await this.props.onSave(blob, how);
-        this.dirtied = false;
-        this.say(how === "room" ? "Visitors now see this version. The original photo is kept." : "Saved as a new photo in Dropbox.");
+        if ((await this.props.onSave(blob, how)) === "queued") {
+          this.say("No internet. The painting waits on this device and goes to Dropbox as soon as there is a connection.", 8000);
+        } else {
+          this.dirtied = false;
+          clearTimeout(this.st);
+          this.st = 0;
+          void dropDraft(this.props.draft);
+          this.say(how === "room" ? "Visitors now see this version. The original photo is kept." : "Saved as a new photo in Dropbox.");
+        }
       } catch (e) {
         this.say(e instanceof Error ? e.message : "Something went wrong. Try again.");
       }
@@ -288,11 +322,21 @@ export default class Canvas extends Component<StudioProps, any> {
     };
     this.save = send("room");
     this.saveNew = send("new");
-    this.leave = () => {
-      if (!this.dirtied || confirm(this.props.t("Your painting is not saved. Leave anyway?"))) this.props.onLeave();
+    // what is not in Dropbox yet stays on this device, so leaving loses nothing
+    this.leave = async () => {
+      if (this.dirtied && this.st) await this.keepNow();
+      if (!this.dirtied || this.keptOk || confirm(this.props.t("Your painting is not saved. Leave anyway?"))) this.props.onLeave();
     };
     this.guard = (e) => {
-      if (this.dirtied) e.preventDefault();
+      if (this.dirtied && (this.st || this.saving || !this.keptOk)) e.preventDefault();
+    };
+    this.hidden = () => {
+      if (document.visibilityState === "hidden" && this.st) void this.keepNow();
+    };
+    this.goOn = () => void this.restore(this.state.resume);
+    this.fresh = () => {
+      void dropDraft(this.props.draft);
+      this.setState({ resume: null });
     };
   }
   mk(w?, h?) {
@@ -308,10 +352,10 @@ export default class Canvas extends Component<StudioProps, any> {
     if (!l.eye) return (this.say("“{name}” is hidden.", 2800, { name: l.name }), this.frame(), false);
     if (l.lock && !l.photo) return (this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name }), this.frame(), false);
     if (l.photo && !this.C[l.id]) {
-      if (!this.photo.naturalWidth) return false;
+      if (!this.P) return false;
       // from now on the photo layer is pixels too, so it can move and undo like the others; the photo in Dropbox stays as it is
       const c = this.mk();
-      c.getContext("2d")!.drawImage(this.photo, 0, 0, this.W, this.H);
+      c.getContext("2d")!.drawImage(this.P, 0, 0);
       this.C[l.id] = c;
     }
     const src = this.C[l.id],
@@ -393,8 +437,9 @@ export default class Canvas extends Component<StudioProps, any> {
     this.cv.width = this.W;
     this.cv.height = this.H;
     this.C[1] = this.mk();
-    this.photo = new Image();
+    const img = new Image();
     addEventListener("beforeunload", this.guard);
+    document.addEventListener("visibilitychange", this.hidden);
     this.ro = new ResizeObserver(() => this.fit());
     this.ro.observe(this.el);
     this.fit();
@@ -403,9 +448,27 @@ export default class Canvas extends Component<StudioProps, any> {
       this.paint();
       this.demos();
     };
-    this.photo.onload = go;
-    this.photo.onerror = () => this.say("The photo could not be loaded. Reload the page.", 60000);
-    this.photo.src = this.props.src;
+    // the photo is drawn once at the painting's size; the large original is not kept in memory after that
+    img.onload = () => {
+      const c = this.mk(),
+        g = c.getContext("2d")!;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(img, 0, 0, this.W, this.H);
+      this.P = c;
+      // nothing more to hear from this picture; without a reference left it is freed
+      img.onload = img.onerror = null;
+      go();
+    };
+    img.onerror = () => {
+      if (this.props.fallback && !this.fellBack) {
+        this.fellBack = true;
+        img.src = this.props.fallback;
+      } else this.say("The photo could not be loaded. Reload the page.", 60000);
+    };
+    img.src = this.props.src;
+    void getDraft(this.props.draft).then((d) => {
+      if (d && this.el && !this.dirtied) this.setState({ resume: d });
+    });
     this.wheel = (e) => {
       e.preventDefault();
       const q = this.sp(e);
@@ -416,6 +479,8 @@ export default class Canvas extends Component<StudioProps, any> {
   }
   componentWillUnmount() {
     removeEventListener("beforeunload", this.guard);
+    document.removeEventListener("visibilitychange", this.hidden);
+    if (this.st) void this.keepNow();
     removeEventListener("keydown", this.key);
     this.ro.disconnect();
     clearTimeout(this.nt);
@@ -431,6 +496,8 @@ export default class Canvas extends Component<StudioProps, any> {
       this.paint();
       this.demos();
     }
+    // naming, hiding, locking, moving or deleting a layer is a change too
+    if (s.L !== this.state.L && this.dirtied) this.later();
   }
   fit() {
     const w = this.el.clientWidth,
@@ -495,7 +562,7 @@ export default class Canvas extends Component<StudioProps, any> {
     const q = this.xy(e);
     this.live = { p: q, run: 0, b: this.state.brush, r: (this.state.size / 2) * this.unit, c: this.rgb(), pr: this.force(e) };
     this.seg(this.buf.getContext("2d"), this.live, q, [q[0] + 0.1, q[1]]);
-    this.dirty();
+    this.dirty(this.grow(q, q));
   }
   force(e) {
     return e.pointerType === "pen" && e.pressure ? 0.3 + e.pressure * 1.1 : 1;
@@ -575,14 +642,16 @@ export default class Canvas extends Component<StudioProps, any> {
     }
     if (!this.live) return;
     const ev = e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
+    let bb: Box4 | null = null;
     (ev.length ? ev : [e]).forEach((q) => {
       const p = this.xy(q);
       this.live.pr = this.force(q);
       if (Math.hypot(p[0] - this.live.p[0], p[1] - this.live.p[1]) < 1) return;
       this.seg(this.buf.getContext("2d"), this.live, this.live.p, p);
+      bb = join(bb, this.grow(this.live.p, p));
       this.live.p = p;
     });
-    this.dirty();
+    if (bb) this.dirty(bb);
   }
   onUp(e) {
     if (this.state.move) return this.moveUp(e);
@@ -590,46 +659,174 @@ export default class Canvas extends Component<StudioProps, any> {
     this.pan = null;
     if (this.ptr.size < 2) this.pin = null;
     if (!this.live) return;
+    const id = this.state.active,
+      r = this.box(this.live.bb);
     this.live = null;
-    const id = this.state.active;
-    this.keep(id);
-    this.blend(this.C[id].getContext("2d"));
-    this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
+    if (r) {
+      this.keep(id, r);
+      this.blend(this.C[id].getContext("2d"), r);
+      this.buf.getContext("2d").clearRect(r[0], r[1], r[2], r[3]);
+    }
     this.setState({ tick: this.state.tick + 1 });
     this.paint();
   }
-  keep(id) {
-    const c = this.mk();
-    c.getContext("2d")!.drawImage(this.C[id], 0, 0);
-    this.und.push([id, c]);
-    if (this.und.length > Math.max(5, Math.min(20, Math.floor(120e6 / (this.W * this.H * 4))))) this.und.shift();
+  /** where a stroke between a and b can reach: splatter and spray go well past the brush */
+  grow(a, b) {
+    const m = this.live.r * (this.live.pr || 1) * 3.6 + 6,
+      bb = [Math.min(a[0], b[0]) - m, Math.min(a[1], b[1]) - m, Math.max(a[0], b[0]) + m, Math.max(a[1], b[1]) + m];
+    this.live.bb = join(this.live.bb, bb);
+    return bb;
+  }
+  /** a reach as whole pixels inside the painting: x, y, width, height; null when nothing is left */
+  box(bb) {
+    if (!bb) return null;
+    const x = Math.max(0, Math.floor(bb[0])),
+      y = Math.max(0, Math.floor(bb[1])),
+      w = Math.min(this.W, Math.ceil(bb[2])) - x,
+      h = Math.min(this.H, Math.ceil(bb[3])) - y;
+    return w > 0 && h > 0 ? [x, y, w, h] : null;
+  }
+  /** before a change: what undo needs to bring it back. With r only that part of the layer, else all of it */
+  keep(id, r?) {
+    const c = r ? this.mk(r[2], r[3]) : this.mk();
+    c.getContext("2d")!.drawImage(this.C[id], r ? -r[0] : 0, r ? -r[1] : 0);
+    this.und.push({ id, r: r || null, c });
+    // the oldest steps go when they take too much memory
+    let bytes = this.und.reduce((n, u) => n + u.c.width * u.c.height * 4, 0);
+    while (this.und.length > 1 && (bytes > UNDO || this.und.length > 40)) {
+      const o = this.und.shift();
+      bytes -= o.c.width * o.c.height * 4;
+    }
     this.dirtied = true;
     this.red.length = 0;
+    this.bump(id);
   }
   step(a, b) {
     const u = a.pop();
     if (!u) return;
-    const l = this.state.L.find((q) => q.id === u[0]);
-    if (l) {
-      b.push([u[0], this.C[u[0]]]);
-      this.C[u[0]] = u[1];
+    const l = this.state.L.find((q) => q.id === u.id);
+    if (l && !u.r) {
+      b.push({ id: u.id, r: null, c: this.C[u.id] });
+      this.C[u.id] = u.c;
+    } else if (l) {
+      const [x, y, w, h] = u.r,
+        now = this.mk(w, h);
+      now.getContext("2d")!.drawImage(this.C[u.id], -x, -y);
+      b.push({ id: u.id, r: u.r, c: now });
+      const g = this.C[u.id].getContext("2d");
+      g.clearRect(x, y, w, h);
+      g.drawImage(u.c, x, y);
     }
+    if (l) this.bump(u.id);
     this.forceUpdate();
     this.paint();
   }
-  blend(g) {
+  blend(g, r?) {
     g.save();
     g.globalAlpha = this.state.opacity / 100;
     g.globalCompositeOperation = this.state.erase ? "destination-out" : "source-over";
-    g.drawImage(this.buf, 0, 0);
+    if (r) g.drawImage(this.buf, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]);
+    else g.drawImage(this.buf, 0, 0);
     g.restore();
   }
-  dirty() {
+  /** draws again at the next frame: only the reach bb while painting, else everything */
+  dirty(bb?) {
+    if (!bb) this.pend = "all";
+    else if (this.pend !== "all") this.pend = join(this.pend, bb);
     if (!this.raf)
       this.raf = requestAnimationFrame(() => {
         this.raf = 0;
-        this.paint();
+        const p = this.pend;
+        this.pend = null;
+        if (p === "all") this.paint();
+        else if (p) {
+          const r = this.box(p);
+          if (r) this.paint(r);
+        }
       });
+  }
+
+  // ---- kept on this device
+  /** a layer changed: it is written to the device a little later */
+  bump(id) {
+    this.ver[id] = (this.ver[id] || 0) + 1;
+    this.later();
+  }
+  later() {
+    clearTimeout(this.st);
+    this.st = setTimeout(() => void this.keepNow(), 2500);
+  }
+  /** writes the layers that changed, as PNG, with everything needed to go on later */
+  async keepNow() {
+    clearTimeout(this.st);
+    this.st = 0;
+    if (this.saving) return void (this.again = true);
+    this.saving = true;
+    try {
+      const layers: DraftLayer[] = [];
+      for (const l of this.state.L) {
+        const c = this.C[l.id],
+          v = this.ver[l.id] || 0;
+        if (c && (this.kept[l.id] !== v || !this.pngs[l.id])) {
+          this.pngs[l.id] = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("png"))), "image/png"));
+          this.kept[l.id] = v;
+        }
+        layers.push({ id: l.id, name: l.name, lock: l.lock, eye: l.eye, photo: l.photo, png: c ? this.pngs[l.id] : undefined });
+      }
+      const z = this.state;
+      await putDraft({
+        key: this.props.draft,
+        title: this.props.title,
+        W: this.W,
+        H: this.H,
+        layers,
+        active: z.active,
+        nid: this.nid,
+        tools: { brush: z.brush, size: z.size, opacity: z.opacity, h: z.h, s: z.s, v: z.v, wells: z.wells, prev: z.prev },
+        at: Date.now(),
+      });
+      this.keptOk = true;
+      holdOn();
+    } catch {
+      // private browsing, or the device is full: then leaving asks first, as before
+      this.keptOk = false;
+    } finally {
+      this.saving = false;
+      if (this.again) {
+        this.again = false;
+        this.later();
+      }
+    }
+  }
+  /** goes on with a painting kept on this device */
+  async restore(d: Draft | null) {
+    if (!d) return;
+    this.setState({ resume: null });
+    try {
+      const C = {};
+      for (const l of d.layers) {
+        if (!l.png) continue;
+        const m = await createImageBitmap(l.png),
+          c = this.mk();
+        c.getContext("2d")!.drawImage(m, 0, 0, this.W, this.H);
+        m.close?.();
+        C[l.id] = c;
+        this.pngs[l.id] = l.png;
+        this.kept[l.id] = this.ver[l.id] = 0;
+      }
+      this.C = C;
+      this.nid = d.nid;
+      this.und.length = this.red.length = 0;
+      this.dirtied = true;
+      this.setState({
+        ...d.tools,
+        L: d.layers.map(({ png: _, ...l }) => l),
+        active: d.layers.some((l) => l.id === d.active) ? d.active : d.layers[d.layers.length - 1].id,
+      });
+      this.paint();
+    } catch {
+      this.say("This painting could not be read back. Start again.", 6000);
+    }
   }
   // twelve brush strokes: each draws one short piece between two points
   seg(g, st, a, b) {
@@ -813,12 +1010,20 @@ export default class Canvas extends Component<StudioProps, any> {
     const st = { b, r, c, run: 0 };
     for (let i = 1; i < pts.length; i++) this.seg(g, st, pts[i - 1], pts[i]);
   }
-  paint() {
-    if (!this.g || !this.photo) return;
-    const g = this.g;
-    g.clearRect(0, 0, this.W, this.H);
+  /** draws the layers on the screen canvas; with r only that part, for speed while painting */
+  paint(r?) {
+    if (!this.g) return;
+    const g = this.g,
+      [x, y, w, h] = r || [0, 0, this.W, this.H],
+      put = (to, from) => (r ? to.drawImage(from, x, y, w, h, x, y, w, h) : to.drawImage(from, 0, 0));
+    g.save();
+    if (r) {
+      g.beginPath();
+      g.rect(x, y, w, h);
+      g.clip();
+    }
     g.fillStyle = "#fff";
-    g.fillRect(0, 0, this.W, this.H);
+    g.fillRect(x, y, w, h);
     this.state.L.forEach((l) => {
       if (!l.eye) return;
       const o = this.tfo;
@@ -830,25 +1035,26 @@ export default class Canvas extends Component<StudioProps, any> {
         return;
       }
       if (l.photo && !this.C[l.id]) {
-        if (this.photo.naturalWidth) g.drawImage(this.photo, 0, 0, this.W, this.H);
+        if (this.P) put(g, this.P);
         return;
       }
       if (this.live && l.id === this.state.active) {
         const t = this.tmp.getContext("2d");
-        t.clearRect(0, 0, this.W, this.H);
-        t.drawImage(this.C[l.id], 0, 0);
-        this.blend(t);
-        g.drawImage(this.tmp, 0, 0);
-      } else g.drawImage(this.C[l.id], 0, 0);
+        t.clearRect(x, y, w, h);
+        put(t, this.C[l.id]);
+        this.blend(t, r);
+        put(g, this.tmp);
+      } else put(g, this.C[l.id]);
     });
+    g.restore();
     this.frame();
-    if (!this.live)
+    if (!this.live && !r)
       this.el.querySelectorAll("[data-thumb]").forEach((c: any) => {
         const t = c.getContext("2d"),
           l = this.state.L.find((q) => q.id === +c.dataset.thumb);
         if (!l) return;
         t.clearRect(0, 0, 64, 48);
-        const m = this.C[l.id] || (l.photo ? this.photo : null);
+        const m = this.C[l.id] || (l.photo ? this.P : null);
         if (m && (m.naturalWidth || m.width)) {
           const k = Math.min(64 / this.W, 48 / this.H);
           t.drawImage(m, 32 - (this.W * k) / 2, 24 - (this.H * k) / 2, this.W * k, this.H * k);
@@ -1147,7 +1353,17 @@ export default class Canvas extends Component<StudioProps, any> {
           />
         </div>
         {v.moving && (
-          <div style={{ position: "absolute", left: "50%", bottom: "calc(var(--bar) + 16px)", transform: "translateX(-50%)", display: "flex", gap: "8px", zIndex: 2 }}>
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              bottom: "calc(var(--bar) + 16px)",
+              transform: "translateX(-50%)",
+              display: "flex",
+              gap: "8px",
+              zIndex: 2,
+            }}
+          >
             <button onClick={v.tfReset} style={pill(false)}>
               {t("Reset")}
             </button>
@@ -2144,6 +2360,38 @@ export default class Canvas extends Component<StudioProps, any> {
             </section>
           </>
         )}
+        {this.state.resume && (
+          <div style={{ position: "absolute", inset: "0", background: "rgba(20,24,30,.6)", display: "grid", placeItems: "center", padding: "20px" }}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("Go on painting?")}
+              style={{
+                maxWidth: "420px",
+                background: "#fff",
+                color: "#14181a",
+                borderRadius: "16px",
+                padding: "24px",
+                boxShadow: "0 10px 40px rgba(0,0,0,.4)",
+              }}
+            >
+              <h2 style={{ margin: "0 0 8px", font: "400 32px/1.1 'Caveat Brush', cursive" }}>{t("Go on painting?")}</h2>
+              <p style={{ margin: "0 0 18px" }}>
+                {t("This device still has a painting on this photo from {when}, that is not in Dropbox yet.", {
+                  when: new Date(this.state.resume.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+                })}
+              </p>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <button onClick={this.goOn} style={{ ...pill(true), border: "0", background: "#155a7a", color: "#fff" }}>
+                  {t("Keep painting")}
+                </button>
+                <button onClick={this.fresh} style={{ ...pill(true), border: "2px solid #14181a", boxShadow: "none" }}>
+                  {t("Start again")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {v.note && (
           <>
             <div
@@ -2168,4 +2416,9 @@ export default class Canvas extends Component<StudioProps, any> {
       </div>
     );
   }
+}
+
+/** the smallest reach holding both */
+function join(a: Box4 | null | undefined, b: Box4): Box4 {
+  return a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b;
 }

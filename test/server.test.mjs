@@ -90,6 +90,13 @@ test("photos are served, but only ones we know", async () => {
   assert.match(r.headers.get("cache-control"), /immutable/);
   assert.equal((await guest.get(`/img/${sea.id}/rev000/s.jpg`)).status, 404);
   assert.equal((await guest.get(`/img/${sea.id}/${sea.rev}/huge.jpg`)).status, 404);
+  // the photo itself, for painting at full size: only for who is logged in, and only kinds a browser can show
+  const o = `/api/photos/${encodeURIComponent(sea.id)}/original?rev=${sea.rev}`;
+  assert.equal((await guest.get(o)).status, 401);
+  const full = await user.get(o);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("content-type"), "image/jpeg");
+  assert.equal((await user.get(`/api/photos/${encodeURIComponent(sea.id)}/original?rev=rev000`)).status, 404);
 });
 
 test("changes in Dropbox come along, and a moved photo keeps its title", async () => {

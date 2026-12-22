@@ -109,6 +109,18 @@ export async function picture(env: Env, rev: string, size: string) {
     "thumbnail",
   );
 }
+/** the file itself, for painting on it at full size; with its name and size from Dropbox */
+export async function original(env: Env, rev: string) {
+  const r = await checked(
+    await fetch(`${host(env, "content")}/2/files/download`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await access(env)}`, "Dropbox-API-Arg": headerJson({ path: `rev:${rev}` }) },
+    }),
+    "download",
+  );
+  const meta = JSON.parse(r.headers.get("Dropbox-API-Result") ?? "{}") as { name?: string; size?: number };
+  return { r, name: meta.name ?? "", size: meta.size ?? 0 };
+}
 export interface FileEntry {
   ".tag"?: string;
   id: string;

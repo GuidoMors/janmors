@@ -5,6 +5,7 @@ import { api, ApiError, type Folder, type User } from "../api";
 import { translator, type T } from "../i18n";
 import { useLang } from "../loodsloper/Loodsloper";
 import { go, usePlace } from "../router";
+import { sendWaiting } from "../studio/keep";
 import Accounts from "./Accounts";
 import Galleries from "./Galleries";
 import Paint from "./Paint";
@@ -177,6 +178,27 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
   );
   useEffect(() => {
     void refresh(true);
+  }, []);
+  // paintings saved without internet wait on this device; they go as soon as there is a connection
+  useEffect(() => {
+    const go = () =>
+      void sendWaiting(async (o) => {
+        try {
+          const { photo } = await api.savePainting(o.title, o.picture);
+          if (o.room) await api.paintRoom(o.room, photo.id);
+        } catch (e) {
+          // offline, logged out or Dropbox busy: try again later; anything else will not get better
+          if (!(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status >= 500) throw e;
+          say(t("A painting that waited on this device could not be saved: {why}", { why: t(e.message) }));
+        }
+      }).then((n) => {
+        if (!n) return;
+        say(t(n === 1 ? "A painting that waited on this device is now in Dropbox." : "{n} paintings that waited on this device are now in Dropbox.", { n }));
+        void refresh();
+      });
+    go();
+    addEventListener("online", go);
+    return () => removeEventListener("online", go);
   }, []);
   useEffect(() => {
     setNote("");

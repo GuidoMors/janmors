@@ -247,6 +247,37 @@ app.patch("/api/photos/:id", async (c) => {
     .run();
   return c.json({});
 });
+/** The photo itself, larger than the pictures above, for the paint studio. Too large or a kind browsers cannot show: 404, and the studio uses the large picture. */
+const ORIGINAL: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+app.get("/api/photos/:id/original", async (c) => {
+  someone(c);
+  const id = c.req.param("id"),
+    rev = c.req.query("rev") ?? "";
+  const cache = (caches as unknown as { default: Cache }).default,
+    key = new Request(new URL(`/original/${encodeURIComponent(id)}/${encodeURIComponent(rev)}`, c.req.url));
+  let hit = await cache.match(key);
+  if (!hit) {
+    if (!(await c.env.DB.prepare("SELECT 1 FROM photos WHERE id = ?1 AND rev = ?2").bind(id, rev).first()))
+      return c.json({ error: "That photo is no longer there." }, 404);
+    const o = await dropbox.original(c.env, rev),
+      type = ORIGINAL[o.name.split(".").pop()!.toLowerCase()];
+    if (!type || o.size > 30_000_000) {
+      await o.r.body?.cancel();
+      return c.json({ error: "This photo cannot be painted at full size." }, 404);
+    }
+    // the cache keeps it for everyone who is logged in; a changed photo gets a new rev
+    hit = new Response(o.r.body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=31536000, immutable" } });
+    c.executionCtx.waitUntil(cache.put(key, hit.clone()));
+  }
+  return new Response(hit.body, { headers: { "Content-Type": hit.headers.get("Content-Type") ?? "image/jpeg" } });
+});
 app.get("/api/photos/:id/dropbox", async (c) => {
   someone(c);
   return c.redirect(await photos.dropboxPage(c.env, c.req.param("id")));

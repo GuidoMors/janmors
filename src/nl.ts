@@ -218,6 +218,17 @@ export const nl: Record<string, string> = {
 
   // Loodsloper behind the scenes
   "Show all names": "Alle namen tonen",
+  "A painting that waited on this device could not be saved: {why}": "Een schilderij dat op dit apparaat wachtte kon niet worden opgeslagen: {why}",
+  "A painting that waited on this device is now in Dropbox.": "Een schilderij dat op dit apparaat wachtte staat nu in Dropbox.",
+  "{n} paintings that waited on this device are now in Dropbox.": "{n} schilderijen die op dit apparaat wachtten staan nu in Dropbox.",
+  "Go on painting?": "Verder schilderen?",
+  "This device still has a painting on this photo from {when}, that is not in Dropbox yet.":
+    "Op dit apparaat staat nog een schilderij op deze foto van {when}, dat nog niet in Dropbox staat.",
+  "Start again": "Opnieuw beginnen",
+  "No internet. The painting waits on this device and goes to Dropbox as soon as there is a connection.":
+    "Geen internet. Het schilderij wacht op dit apparaat en gaat naar Dropbox zodra er weer verbinding is.",
+  "This painting could not be read back. Start again.": "Dit schilderij kon niet worden teruggelezen. Begin opnieuw.",
+  "This photo cannot be painted at full size.": "Deze foto kan niet op volle grootte beschilderd worden.",
   "Ground floor": "Begane grond",
   "First floor": "Eerste verdieping",
   "The crow": "De kraai",

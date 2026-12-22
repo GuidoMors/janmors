@@ -130,6 +130,12 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       res.writeHead(200, { "Content-Type": "image/jpeg" });
       return res.end(data);
     }
+    if (path === "files/download") {
+      const f = byRev(JSON.parse(req.headers["dropbox-api-arg"]).path);
+      if (!f) return problem("path/not_found/..");
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Dropbox-API-Result": JSON.stringify({ name: f.name, size: f.data.length }) });
+      return res.end(f.data);
+    }
     if (path === "files/get_thumbnail_batch") {
       const { entries } = body();
       return json({

@@ -1,7 +1,8 @@
 // Opens the painting table on a photo (?photo=) or on a Loodsloper view (?room=). Without either you choose a photo first.
 import { Suspense, useEffect, useState } from "react";
 import { photoSrc } from "../../shared/show";
-import { api } from "../api";
+import { api, ApiError } from "../api";
+import { queue } from "../studio/keep";
 import { VIEWS } from "../loodsloper/Loodsloper";
 import { go, usePlace } from "../router";
 import { Canvas, PhotoPicker, useAdmin } from "./Admin";
@@ -9,6 +10,9 @@ import { roomName } from "./roomNames";
 
 interface Table {
   src: string;
+  /** a smaller picture of the same, when the large one cannot be shown */
+  fallback?: string;
+  draft: string;
   width: number;
   height: number;
   title: string;
@@ -29,16 +33,34 @@ export default function Paint() {
     if (table) return;
     if (photo) {
       const p = photos.find((x) => x.id === photo);
-      if (p) void measure(photoSrc(p, "l")).then((size) => setTable({ src: photoSrc(p, "l"), ...size, title: p.title }));
+      // the photo itself, for painting at full size; the shape is known from the list, so nothing has to load first
+      if (p)
+        setTable({
+          src: original(p.id, p.rev),
+          fallback: photoSrc(p, "l"),
+          width: p.width,
+          height: p.height,
+          title: p.title,
+          draft: `photo:${p.id}`,
+        });
       else if (state === "no-dropbox") go("/admin/photos", null, true);
     } else if (VIEWS[room])
       void attempt(async () => {
         const [r, m] = await Promise.all([api.rooms(), api.map()]);
-        const src = r.painted[room]?.src ?? `/rooms/${room}.webp`,
+        const done = r.painted[room],
+          src = done?.src ?? `/rooms/${room}.webp`,
           // a name given on the map of the loods goes first
           given = m.map?.names?.[room.replace(/-(main|reverse)$/, "")];
         const title = given ? (room.endsWith("-main") ? given : t("{name}, looking back", { name: given })) : roomName(room, t);
-        setTable({ src, ...(await measure(src)), title, room });
+        const rev = done && /\/img\/[^/]+\/([^/]+)\//.exec(done.src)?.[1];
+        setTable({
+          src: done && rev ? original(done.photo, rev) : src,
+          fallback: done ? src : undefined,
+          ...(await measure(src)),
+          title,
+          room,
+          draft: `room:${room}`,
+        });
       });
   }, [table, photo, room, photos, state]);
 
@@ -56,9 +78,20 @@ export default function Paint() {
         {t(photo && state === "ready" && !photos.some((p) => p.id === photo) ? "That photo is no longer there." : "One moment…")}
       </p>
     );
-  const save = async (picture: Blob, how: "room" | "new") => {
-    const { photo: made } = await api.savePainting(`${table.title} (${t("painted")})`, picture);
-    if (how === "room" && table.room) await api.paintRoom(table.room, made.id);
+  const save = async (picture: Blob, how: "room" | "new"): Promise<void | "queued"> => {
+    const title = `${table.title} (${t("painted")})`,
+      room = how === "room" && table.room ? table.room : "";
+    try {
+      const { photo: made } = await api.savePainting(title, picture);
+      if (room) await api.paintRoom(room, made.id);
+    } catch (e) {
+      // without internet it waits on this device, and goes as soon as there is a connection again (see Admin)
+      if (e instanceof ApiError && e.status === 0) {
+        await queue({ key: table.draft, title, picture, room, at: Date.now() });
+        return "queued";
+      }
+      throw e;
+    }
     await refresh();
   };
   return (
@@ -68,6 +101,7 @@ export default function Paint() {
   );
 }
 
+const original = (id: string, rev: string) => `/api/photos/${encodeURIComponent(id)}/original?rev=${encodeURIComponent(rev)}`;
 const measure = async (src: string) => {
   const m = new Image();
   m.src = src;

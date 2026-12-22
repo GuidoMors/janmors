@@ -5,16 +5,17 @@ import { api } from "../api";
 import { guard, usePlace } from "../router";
 import ShowView from "../show/ShowView";
 import { PhotoPicker, Sure, useAdmin } from "./Admin";
+import LookPreview from "./LookPreview";
 import SpotMaker from "./SpotMaker";
 import { forUpload } from "./picture";
 
-const LOOKS: Record<string, { name: string; back: string; text: string; ground?: string }> = {
-  line: { name: "Washing line", back: "#8ed3ea", text: "#14181a" },
-  over: { name: "Painted over", back: "#c42a18", text: "#fff", ground: "The paintings fill the whole screen." },
-  stack: { name: "The stack", back: "#dfe2dc", text: "#14181a" },
-  dive: { name: "Dive into the paint", back: "#0f5d6b", text: "#fff", ground: "The paintings fill the whole screen." },
-  shards: { name: "Cut to pieces", back: "#3a3340", text: "#fff", ground: "Mixed from the colours of the painting you are looking at." },
-  torch: { name: "Night in the loods", back: "#14181a", text: "#fff", ground: "The asphalt floor of the loods." },
+const LOOKS: Record<string, { name: string; ground?: string }> = {
+  line: { name: "Washing line" },
+  over: { name: "Painted over", ground: "The paintings fill the whole screen." },
+  stack: { name: "The stack" },
+  dive: { name: "Dive into the paint", ground: "The paintings fill the whole screen." },
+  shards: { name: "Cut to pieces", ground: "Mixed from the colours of the painting you are looking at." },
+  torch: { name: "Night in the loods", ground: "The asphalt floor of the loods." },
 };
 const GROUNDS: Record<string, string> = {
   garden: "Real garden",
@@ -237,8 +238,8 @@ export default function Galleries() {
               <h2>{t("Look")}</h2>
               <div className="looks">
                 {Object.entries(LOOKS).map(([k, l]) => (
-                  <button key={k} aria-pressed={g.look === k} style={{ background: l.back, color: l.text }} onClick={() => edit({ look: k })}>
-                    {t(l.name)}
+                  <button key={k} aria-pressed={g.look === k} aria-label={t(l.name)} title={t(l.name)} onClick={() => edit({ look: k })}>
+                    <LookPreview look={k} />
                   </button>
                 ))}
               </div>

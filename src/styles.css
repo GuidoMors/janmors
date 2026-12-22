@@ -659,12 +659,17 @@ input[type="file"] {
 .folders-in {
   width: 100%;
 }
+/* the folder above its Move button, so long texts such as the progress fit */
 .chosen label .row {
-  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: stretch;
 }
 .chosen label select {
-  flex: 1;
+  flex: none;
   max-width: none;
+}
+.chosen label .row > .b {
+  align-self: stretch;
 }
 .folders > button[aria-pressed="true"] {
   background: var(--ink);

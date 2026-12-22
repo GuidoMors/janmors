@@ -631,10 +631,11 @@ input[type="file"] {
   flex: 1;
 }
 .folders-bar {
-  flex: 0 0 260px;
+  flex: 0 0 320px;
   align-self: stretch;
   margin: -26px 0 -90px -30px;
-  padding: 26px 14px 90px;
+  /* no room on the right: the scrollbar of the folders sits against the edge of the bar */
+  padding: 26px 0 90px 14px;
   background: #dcebf1;
 }
 .folders {
@@ -642,6 +643,28 @@ input[type="file"] {
   top: 26px;
   max-height: calc(100dvh - 52px);
   overflow-y: auto;
+  padding-right: 14px;
+}
+/* a slim scrollbar in the colours of the site; Chrome and Safari draw the one below, Firefox this one */
+@supports not selector(::-webkit-scrollbar) {
+  .folders {
+    scrollbar-width: thin;
+    scrollbar-color: #8fb1c1 transparent;
+  }
+}
+.folders::-webkit-scrollbar {
+  width: 10px;
+}
+.folders::-webkit-scrollbar-track {
+  background: transparent;
+}
+.folders::-webkit-scrollbar-thumb {
+  border: 2px solid #dcebf1;
+  border-radius: 5px;
+  background: #8fb1c1;
+}
+.folders::-webkit-scrollbar-thumb:hover {
+  background: var(--blue);
 }
 .folders h1 {
   margin: 0 0 12px 10px;
@@ -841,6 +864,7 @@ input[type="file"] {
   .folders {
     position: static;
     max-height: none;
+    padding-right: 0;
   }
 }
 /* where it does not fit beside the photos (a phone, an iPad), the chosen photo stays in view at the bottom */

@@ -124,8 +124,10 @@ export const nl: Record<string, string> = {
   "{n} photos moved.": "{n} foto's verplaatst.",
   Make: "Maken",
   "Delete this folder": "Verwijder deze map",
-  "Delete “{name}” and everything in it from Dropbox? Dropbox keeps deleted files for a while, so you can still restore them there.":
-    "“{name}” en alles erin uit Dropbox verwijderen? Dropbox bewaart verwijderde bestanden nog een tijdje, dus daar kun je ze terugzetten.",
+  "Delete the empty folder “{name}” from Dropbox?": "De lege map “{name}” uit Dropbox verwijderen?",
+  "Only an empty folder can be deleted.": "Alleen een lege map kan verwijderd worden.",
+  "Only an empty folder can be deleted. Move what is in it somewhere else first.":
+    "Alleen een lege map kan verwijderd worden. Verplaats eerst wat erin staat.",
   "There are no photos here yet.": "Hier staan nog geen foto's.",
   "Selected photo": "Gekozen foto",
   "Paint on it": "Beschilderen",

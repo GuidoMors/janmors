@@ -199,6 +199,12 @@ test("uploading, folders and deleting", async () => {
   assert.equal((await admin.post("/api/photos?folder=&name=page.html", tinyJpeg(1, 1))).status, 400);
   assert.equal((await admin.del(`/api/photos/${up.data.photo.id}`)).status, 200);
   assert.equal(await byTitle("wide één"), undefined);
+  // only an empty folder can be deleted, also when what is in it is no photo
+  assert.equal((await admin.del(`/api/folders?id=${encodeURIComponent("/paintings")}`)).status, 409);
+  box.put("/Été 2026/readme.txt");
+  assert.equal((await admin.del(`/api/folders?id=${encodeURIComponent("/été 2026")}`)).status, 409);
+  assert.ok(box.files.has("/été 2026/readme.txt"));
+  box.remove("/Été 2026/readme.txt");
   assert.equal((await admin.del(`/api/folders?id=${encodeURIComponent("/été 2026")}`)).status, 200);
   assert.equal((await admin.del("/api/folders?id=")).status, 400);
   assert.ok(!box.files.has("/été 2026"));

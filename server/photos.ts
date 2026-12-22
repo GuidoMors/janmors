@@ -275,7 +275,11 @@ export async function moveFolder(env: Env, id: unknown, to: unknown) {
 }
 export async function removeFolder(env: Env, id: string) {
   if (!id) throw new Problem(400, "Pick a folder first.");
-  await dropbox.call(env, "files/delete_v2", { path: await folderPath(env, id) });
+  // only an empty folder goes; Dropbox itself says whether it is, files that are no photo and folders included
+  const path = await folderPath(env, id),
+    inside = await dropbox.call<{ entries: unknown[] }>(env, "files/list_folder", { path, recursive: false, limit: 1 });
+  if (inside.entries.length) throw new Problem(409, "Only an empty folder can be deleted. Move what is in it somewhere else first.");
+  await dropbox.call(env, "files/delete_v2", { path });
   await env.DB.batch([forget(env, "photos", [id]), forget(env, "folders", [id])]);
 }
 export async function removePhoto(env: Env, id: string) {

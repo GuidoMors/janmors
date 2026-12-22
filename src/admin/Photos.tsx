@@ -22,13 +22,19 @@ export default function Photos() {
     [moving, setMoving] = useState(false);
   // what else is in the folder: files that are no photo are shown, and can only be moved
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]),
+    // the folder those files belong to, once they are read
+    [filesOf, setFilesOf] = useState(""),
     [filesRead, setFilesRead] = useState(0);
   useEffect(() => {
     setFiles([]);
     if (dir === "*" || state === "no-dropbox") return;
     let on = true;
     api.filesIn(dir).then(
-      (r) => on && setFiles(r.files),
+      (r) => {
+        if (!on) return;
+        setFiles(r.files);
+        setFilesOf(dir);
+      },
       () => {},
     );
     return () => {
@@ -41,6 +47,7 @@ export default function Photos() {
     known = new Set(photos.map((p) => p.id)),
     others = files.filter((f) => !known.has(f.id)),
     other = others.find((f) => f.id === sel),
+    empty = !!here && filesOf === dir && !list.length && !files.length && !folders.some((f) => f.id.startsWith(here.id + "/")),
     chosenPhotos = many ? [...many].filter((id) => known.has(id)) : [];
   const [title, setTitle] = useState("");
   useEffect(() => {
@@ -271,17 +278,16 @@ export default function Photos() {
             )}
             {here && moving && <FolderTo key={here.id} options={folders.filter((f) => canTake(f.id, here.id))} onMove={(to) => void moveFolder(here.id, to)} />}
             {!here && <small className="folders-in">{t("Choose a folder first: the new folder goes inside it.")}</small>}
-            {isAdmin && here && ask !== "folder" && (
+            {isAdmin && here && empty && ask !== "folder" && (
               <button className="danger" onClick={() => setAsk("folder")}>
                 {t("Delete this folder")}
               </button>
             )}
+            {isAdmin && here && !empty && filesOf === dir && <small className="folders-in">{t("Only an empty folder can be deleted.")}</small>}
           </div>
-          {here && ask === "folder" && (
+          {here && empty && ask === "folder" && (
             <Sure
-              question={t("Delete “{name}” and everything in it from Dropbox? Dropbox keeps deleted files for a while, so you can still restore them there.", {
-                name: here.path.slice(1),
-              })}
+              question={t("Delete the empty folder “{name}” from Dropbox?", { name: here.path.slice(1) })}
               yes={t("Delete")}
               no={t("Keep")}
               onNo={() => setAsk("")}

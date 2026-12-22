@@ -101,6 +101,7 @@ export const nl: Record<string, string> = {
   "Inside “{name}”": "In “{name}”",
   "Choose several": "Meerdere kiezen",
   "Stop choosing": "Klaar met kiezen",
+  "{name} (not a photo)": "{name} (geen foto)",
   "Photo tools": "Fotogereedschap",
   "Tap a photo to see it here.": "Tik op een foto om hem hier te zien.",
   "Delete chosen photos": "Gekozen foto's verwijderen",

@@ -77,7 +77,11 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
     if (req.headers.authorization !== "Bearer access") return json({}, 401);
     if (path === "users/get_current_account") return json({ name: { display_name: "Test Box" } });
     if (path === "auth/token/revoke") return res.end("null");
-    if (path === "files/list_folder") return json({ entries: [...files.values()].map(plain), cursor: String(journal.length), has_more: false });
+    if (path === "files/list_folder") {
+      const { path: dir, recursive } = body(),
+        all = [...files.values()].filter((f) => recursive !== false || f.path_lower.slice(0, f.path_lower.lastIndexOf("/")) === dir.toLowerCase());
+      return json({ entries: all.map(plain), cursor: String(journal.length), has_more: false });
+    }
     if (path === "files/list_folder/continue") {
       if (state.reset) {
         state.reset = false;

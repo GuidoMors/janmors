@@ -17,9 +17,25 @@ export default function Photos() {
     // photos chosen to move together; null when choosing one at a time
     [many, setMany] = useState<Set<string> | null>(null),
     [over, setOver] = useState("");
+  // what else is in the folder: files that are no photo are shown, but do nothing
+  const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    setFiles([]);
+    if (dir === "*" || state === "no-dropbox") return;
+    let on = true;
+    api.filesIn(dir).then(
+      (r) => on && setFiles(r.files),
+      () => {},
+    );
+    return () => {
+      on = false;
+    };
+  }, [dir, photos.length, state]);
   const here = folders.find((f) => f.id === dir),
     list = photos.filter((p) => dir === "*" || p.folder === dir),
-    photo = list.find((p) => p.id === sel);
+    photo = list.find((p) => p.id === sel),
+    known = new Set(photos.map((p) => p.id)),
+    others = files.filter((f) => !known.has(f.id));
   const [title, setTitle] = useState("");
   useEffect(() => {
     setTitle(photo?.title ?? "");
@@ -200,7 +216,7 @@ export default function Photos() {
           )}
         </section>
         <section aria-label={t("Photos")} className="photos">
-          {!list.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
+          {!list.length && !others.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
           {list.slice(0, max).map((p) => (
             <button
               key={p.id}
@@ -216,6 +232,13 @@ export default function Photos() {
               <span>{p.title}</span>
             </button>
           ))}
+          {list.length <= max &&
+            others.map((f) => (
+              <div key={f.id} className="photos-file" title={t("{name} (not a photo)", { name: f.name })}>
+                <b aria-hidden="true">{/\.(\w{1,5})$/.exec(f.name)?.[1] ?? "?"}</b>
+                <span>{f.name}</span>
+              </div>
+            ))}
           {list.length > max && (
             <button className="b line" onClick={() => setMax(max + 240)}>
               {t("Show more")}
@@ -310,9 +333,9 @@ export default function Photos() {
                 {t("Put in a gallery")}
               </Link>
               <a href={`/api/photos/${encodeURIComponent(photo.id)}/dropbox`} target="_blank" rel="noopener" className="b line">
-              {t("Open in Dropbox")}
-            </a>
-            <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
+                {t("Open in Dropbox")}
+              </a>
+              <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
               {isAdmin && ask !== "photo" && (
                 <button className="danger" onClick={() => setAsk("photo")}>
                   {t("Delete photo")}

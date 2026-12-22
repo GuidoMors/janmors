@@ -77,6 +77,12 @@ test("connecting Dropbox and reading the photos", async () => {
   assert.equal(sea.folder, "/paintings");
   assert.equal((await user.get(`/api/photos/${sea.id}/dropbox`)).location, "https://www.dropbox.com/home/Paintings?preview=wide%20sea.jpg");
   assert.equal((await guest.get(`/api/photos/${sea.id}/dropbox`)).status, 401);
+  // every file in a folder, photo or not
+  assert.deepEqual(
+    (await user.get("/api/folders/files?id=%2Fpaintings")).data.files.map((f) => f.name).sort(),
+    ["face.png", "wide sea.jpg"],
+  );
+  assert.ok((await user.get("/api/folders/files?id=")).data.files.some((f) => f.name === "notes.txt"));
 });
 
 test("photos are served, but only ones we know", async () => {

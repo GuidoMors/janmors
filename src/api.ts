@@ -73,6 +73,7 @@ export const api = {
   makeFolder: (name: string, parent: string) => send<{ id: string }>("POST", "/folders", { name, parent }),
   movePhotos: (ids: string[], folder: string) => send<{ moved: number }>("POST", "/photos/move", { ids, folder }),
   deleteFolder: (id: string) => send("DELETE", `/folders?id=${q(id)}`),
+  filesIn: (id: string) => send<{ files: { id: string; name: string }[] }>("GET", `/folders/files?id=${q(id)}`),
 
   galleries: () => send<{ galleries: Gallery[] }>("GET", "/galleries"),
   saveGallery: (g: Gallery) => send<{ version: number }>("PUT", `/galleries/${q(g.id)}`, g),

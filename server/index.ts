@@ -203,6 +203,10 @@ app.get("/api/photos", async (c) => {
   someone(c);
   return c.json(await photos.list(c.env));
 });
+app.get("/api/folders/files", async (c) => {
+  someone(c);
+  return c.json({ files: await photos.filesIn(c.env, c.req.query("id") ?? "") });
+});
 app.post("/api/photos/sync", async (c) => {
   someone(c);
   return c.json(await photos.sync(c.env));

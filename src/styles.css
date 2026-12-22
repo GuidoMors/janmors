@@ -707,6 +707,24 @@ input[type="file"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a file that is no photo: shown, but it does nothing */
+.photos-file {
+  min-width: 0;
+  color: #5d6468;
+  cursor: default;
+}
+.photos-file b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 2px dashed #c3c8cb;
+  background: #f4f5f6;
+  font-size: 22px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .photos [aria-pressed="true"] img,
 .works-photo[aria-pressed="true"] {
   box-shadow:

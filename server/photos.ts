@@ -150,6 +150,20 @@ export async function dropboxPage(env: Env, id: string) {
     name = parts.pop()!;
   return `https://www.dropbox.com/home${parts.map((x) => "/" + encodeURIComponent(x)).join("")}?preview=${encodeURIComponent(name)}`;
 }
+/**
+ * The files in one folder, straight from Dropbox, so the photos page can show what is not a photo as well.
+ * They are not stored: the Dropbox may hold far more of them than the database can take in a day.
+ */
+export async function filesIn(env: Env, folder: string) {
+  type Page = { entries: Entry[]; cursor: string; has_more: boolean };
+  let page = await dropbox.call<Page>(env, "files/list_folder", { path: await folderPath(env, folder), recursive: false, limit: 2000 });
+  const all = [...page.entries];
+  for (let i = 0; page.has_more && i < 4; i++) {
+    page = await dropbox.call<Page>(env, "files/list_folder/continue", { cursor: page.cursor });
+    all.push(...page.entries);
+  }
+  return all.filter((e) => e[".tag"] === "file").map((e) => ({ id: e.id.replace(/^id:/, ""), name: e.name }));
+}
 const folderPath = async (env: Env, id: string) => {
   if (!id) return "";
   const f = await env.DB.prepare("SELECT path FROM folders WHERE path_lower = ?1").bind(id).first<{ path: string }>();

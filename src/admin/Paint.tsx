@@ -33,16 +33,17 @@ export default function Paint() {
     if (table) return;
     if (photo) {
       const p = photos.find((x) => x.id === photo);
-      // the photo itself, for painting at full size; the shape is known from the list, so nothing has to load first
+      // the photo itself, for painting at full size; its shape comes from the small picture, which is usually there already
       if (p)
-        setTable({
-          src: original(p.id, p.rev),
-          fallback: photoSrc(p, "l"),
-          width: p.width,
-          height: p.height,
-          title: p.title,
-          draft: `photo:${p.id}`,
-        });
+        void measure(photoSrc(p, "s")).then((size) =>
+          setTable({
+            src: original(p.id, p.rev),
+            fallback: photoSrc(p, "l"),
+            ...size,
+            title: p.title,
+            draft: `photo:${p.id}`,
+          }),
+        );
       else if (state === "no-dropbox") go("/admin/photos", null, true);
     } else if (VIEWS[room])
       void attempt(async () => {

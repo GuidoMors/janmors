@@ -81,11 +81,15 @@ export default function Photos() {
    * When one fails the list is read again, so it shows what is really there.
    */
   const queue = useRef(Promise.resolve()),
+    waiting = useRef(0),
     [pending, setPending] = useState(0);
   const later = (work: () => Promise<unknown>) => {
     setPending((n) => n + 1);
+    waiting.current++;
     queue.current = queue.current.then(async () => {
-      if (!(await attempt(work))) await refresh();
+      const ok = await attempt(work);
+      // when the last one is done (or one failed), the list asks Dropbox what is really there
+      if (--waiting.current === 0 || !ok) await refresh();
       setPending((n) => n - 1);
     });
   };
@@ -114,7 +118,13 @@ export default function Photos() {
     say(t("Folder moved."));
     later(() => api.moveFolder(id, to));
   };
-  const move = (ids: string[], folder: string) => {
+  const move = (all: string[], folder: string) => {
+    // Dropbox needs the file names; what is in that folder already stays where it is
+    const names = new Map<string, string>();
+    for (const p of photos) if (p.name) names.set(p.id, p.name);
+    for (const f of files) names.set(f.id, f.name);
+    const ids = all.filter((id) => names.has(id) && (photos.find((p) => p.id === id)?.folder ?? dir) !== folder);
+    if (!ids.length) return;
     const chosen = new Set(ids);
     adjust((l) => ({ ...l, photos: l.photos.map((p) => (chosen.has(p.id) ? { ...p, folder } : p)) }));
     // the list of files holds the photos too: without them the folder can show as empty at once
@@ -125,7 +135,10 @@ export default function Photos() {
     for (let i = 0; i < ids.length; i += 25) {
       const part = ids.slice(i, i + 25);
       later(async () => {
-        await api.movePhotos(part, folder);
+        await api.movePhotos(
+          part.map((id) => ({ id, name: names.get(id)! })),
+          folder,
+        );
         setFilesRead((n) => n + 1);
       });
     }

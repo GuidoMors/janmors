@@ -1,10 +1,11 @@
 // Making galleries: the look, the background, the works and the galleries hidden inside them.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { BACKGROUNDS, buildShow, photoSrc, type Gallery, type GalleryWork, type Photo } from "../../shared/show";
+import { BACKGROUNDS, bgOf, buildShow, ownBg, photoSrc, type Gallery, type GalleryWork, type Photo } from "../../shared/show";
 import { api } from "../api";
 import { guard, usePlace } from "../router";
 import ShowView from "../show/ShowView";
 import { PhotoPicker, Sure, useAdmin } from "./Admin";
+import { shapeOf } from "./library";
 import LookPreview from "./LookPreview";
 import SpotMaker from "./SpotMaker";
 import { forUpload } from "./picture";
@@ -95,8 +96,20 @@ export default function Galleries() {
   const save = () =>
     g &&
     attempt(async () => {
-      const { version } = await api.saveGallery(g),
-        next = { ...g, version };
+      // what the works know of their photos is brought up to date from the list; a photo that is not in Dropbox any more is marked
+      const known = state === "ready" && photos.length > 0;
+      const works = await Promise.all(
+        g.works.map(async (w) => {
+          const p = byId.get(w.photo);
+          if (!p) return known ? { ...w, gone: true } : w;
+          return { ...w, rev: p.rev, name: p.title, ar: p.rev === w.rev && w.ar > 0 ? w.ar : await shapeOf(photoSrc(p, "s")), gone: undefined };
+        }),
+      );
+      const own = ownBg(g.bg),
+        ownP = own && byId.get(own.id),
+        fresh = { ...g, works, bg: ownP ? bgOf(ownP) : g.bg };
+      const { version } = await api.saveGallery(fresh),
+        next = { ...fresh, version };
       setSaved((l) => (l!.some((x) => x.id === g.id) ? l!.map((x) => (x.id === g.id ? next : x)) : [...l!, next]));
       setDrafts(({ [g.id]: _, ...rest }) => rest);
     }, t("Saved"));
@@ -115,13 +128,24 @@ export default function Galleries() {
     async (x: string) => {
       const one = shows.get(x);
       if (!one) throw new Error("This gallery is no longer there.");
-      return buildShow(one, shows, byId);
+      return buildShow(one, shows, (k) => byId.get(k)?.k);
     },
     [shows, byId],
   );
 
   if (!saved) return <h1>{t("Galleries")}</h1>;
-  const add = (p: Photo) => edit({ works: [...(g?.works ?? []), { photo: p.id, title: "", spots: [] }] });
+  // a work keeps the shape of its photo, from its small picture, which the list of photos has shown already
+  const add = (p: Photo) => {
+    if (!g) return;
+    const gid = g.id,
+      start = g;
+    void shapeOf(photoSrc(p, "s")).then((ar) =>
+      setDrafts((d) => {
+        const cur = d[gid] ?? start;
+        return { ...d, [gid]: { ...cur, works: [...cur.works, { photo: p.id, rev: p.rev, ar, name: p.title, title: "", spots: [] }] } };
+      }),
+    );
+  };
   const setWork = (i: number, change: Partial<GalleryWork>) => edit({ works: g!.works.map((w, j) => (j === i ? { ...w, ...change } : w)) });
   const swap = (i: number, j: number) => {
     const w = [...g!.works];
@@ -132,7 +156,7 @@ export default function Galleries() {
   const wanted = byId.get(query.get("add") ?? "");
   const work = g?.works[sel],
     photo = work && byId.get(work.photo),
-    own = g?.bg.startsWith("photo-") ? byId.get(g.bg.slice(6)) : undefined;
+    own = g && ownBg(g.bg) ? byId.get(ownBg(g.bg)!.id) : undefined;
   const others = all.filter((x) => x.id !== id && x.version > 0);
   const marks = work ? work.spots.filter((s) => others.some((o) => o.id === s.to)) : [];
   const hidden = (w: GalleryWork) => w.spots.filter((s) => others.some((o) => o.id === s.to)).length;
@@ -347,7 +371,7 @@ export default function Galleries() {
                   <SpotMaker
                     key={`${id}-${sel}`}
                     src={photoSrc(photo, "m")}
-                    ar={photo.width / photo.height}
+                    ar={work.ar}
                     marks={marks}
                     galleries={others}
                     onDone={(m) => {
@@ -428,7 +452,7 @@ function BackgroundPicker({ bg, look, onPick, onClose }: { bg: string; look: str
                       const u = await forUpload(f),
                         { photo } = await api.upload("", u.name, u.data);
                       await refresh();
-                      onPick(`photo-${photo.id}`);
+                      onPick(bgOf(photo));
                     });
                 }}
               />
@@ -438,7 +462,7 @@ function BackgroundPicker({ bg, look, onPick, onClose }: { bg: string; look: str
             ×
           </button>
         </div>
-        <PhotoPicker label={(n) => t("Use {name} as background", { name: n })} onPick={(p) => onPick(`photo-${p.id}`)} />
+        <PhotoPicker label={(n) => t("Use {name} as background", { name: n })} onPick={(p) => onPick(bgOf(p))} />
         <div className="modal-standard">
           <strong>{t("Standard backgrounds")}</strong>
           <div className="grounds">

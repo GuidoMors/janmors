@@ -1,16 +1,48 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fakeDropbox, tinyJpeg } from "./fake-dropbox.mjs";
 import { ADMIN, startSite, visitor } from "./site.mjs";
 
 let box, site, admin, user, guest;
-const byTitle = async (t) => (await admin.get("/api/photos")).data.photos.find((p) => p.title === t);
-const syncAll = async (who = admin) => {
+// what a browser does (src/admin/library.ts): keep the list, and ask only for what changed since the cursor
+const lists = new Map();
+const listAll = async (who = admin) => {
+  const s = lists.get(who) ?? { cursor: "", files: new Map(), folders: new Map() };
+  lists.set(who, s);
   for (;;) {
-    const r = await who.post("/api/photos/sync");
+    const r = await who.get(`/api/photos/changes?cursor=${encodeURIComponent(s.cursor)}`);
+    if (r.status === 409 && r.data.error === "reset") {
+      s.cursor = "";
+      continue;
+    }
     assert.equal(r.status, 200, JSON.stringify(r.data));
-    if (!r.data.more) return;
+    if (!s.cursor) [s.files, s.folders].forEach((m) => m.clear());
+    for (const e of r.data.entries) {
+      if (e.t === "x") for (const m of [s.files, s.folders]) for (const k of [...m.keys()]) if (k === e.p || k.startsWith(e.p + "/")) m.delete(k);
+      if (e.t === "d") s.folders.set(e.p.toLowerCase(), e.p);
+      if (e.t === "f") s.files.set(e.p.toLowerCase(), e);
+    }
+    s.cursor = r.data.cursor;
+    s.last = r.data.entries;
+    if (!r.data.more) break;
   }
+  return {
+    photos: [...s.files.values()].map((f) => {
+      const low = f.p.toLowerCase(),
+        name = f.p.split("/").pop();
+      return { id: f.id, rev: f.r, name, title: name.replace(/\.\w+$/, ""), folder: low.slice(0, low.lastIndexOf("/")) };
+    }),
+    folders: [...s.folders].map(([id, path]) => ({ id, path })).sort((a, b) => (a.id < b.id ? -1 : 1)),
+    last: s.last,
+  };
+};
+const byTitle = async (t) => (await listAll()).photos.find((p) => p.title === t);
+const file = async (id) => (await listAll()).photos.find((p) => p.id === id);
+const signed = async (p, size = "s") => {
+  const key = (await admin.get("/api/me")).data.key,
+    k = createHash("sha256").update(`${key}:${p.id}`).digest("hex").slice(0, 20);
+  return `/img/${p.id}/${p.rev}/${size}.jpg?k=${k}`;
 };
 
 before(async () => {
@@ -52,7 +84,7 @@ test("an admin makes a user account", async () => {
 });
 
 test("connecting Dropbox and reading the photos", async () => {
-  assert.equal((await admin.post("/api/photos/sync")).status, 503);
+  assert.equal((await admin.get("/api/photos/changes")).status, 503);
   const start = await admin.get("/api/dropbox/connect"),
     back = (await fetch(start.location, { redirect: "manual" })).headers.get("location").replace(site.url, "");
   assert.match(back, /^\/api\/dropbox\/callback\?code=good&state=/);
@@ -64,48 +96,52 @@ test("connecting Dropbox and reading the photos", async () => {
   assert.equal(q.get("redirect_uri"), `${site.url}/api/dropbox/callback`);
   assert.equal((await admin.get(`/api/dropbox/callback?code=good&state=${q.get("state")}`)).location, "/admin/photos");
   assert.deepEqual((({ connected, account }) => ({ connected, account }))((await admin.get("/api/dropbox")).data), { connected: true, account: "Test Box" });
-  await syncAll();
-  assert.equal((await admin.post("/api/photos/sync")).data.changed, false, "nothing new, so the list need not be read again");
-  const { photos, folders } = (await user.get("/api/photos")).data;
-  assert.equal(photos.length, 63);
+  const { photos, folders } = await listAll(user);
+  assert.equal(photos.length, 64, "every photo, and no other files");
   assert.deepEqual(
     folders.map((f) => f.path),
     ["/Empty", "/Many", "/Paintings"],
   );
+  assert.deepEqual((await listAll(user)).last, [], "nothing new, so nothing comes");
   const sea = photos.find((p) => p.title === "wide sea");
-  assert.equal(sea.width, 480);
   assert.equal(sea.folder, "/paintings");
   assert.equal((await user.get(`/api/photos/${sea.id}/dropbox`)).location, "https://www.dropbox.com/home/Paintings?preview=wide%20sea.jpg");
   assert.equal((await guest.get(`/api/photos/${sea.id}/dropbox`)).status, 401);
+  assert.equal((await guest.get("/api/photos/changes")).status, 401);
   // every file in a folder, photo or not
   assert.deepEqual((await user.get("/api/folders/files?id=%2Fpaintings")).data.files.map((f) => f.name).sort(), ["face.png", "wide sea.jpg"]);
   assert.ok((await user.get("/api/folders/files?id=")).data.files.some((f) => f.name === "notes.txt"));
 });
 
-test("photos are served, but only ones we know", async () => {
+test("pictures of photos are served only with their signature", async () => {
   const sea = await byTitle("wide sea"),
-    r = await guest.get(`/img/${sea.id}/${sea.rev}/s.jpg`);
+    src = await signed(sea),
+    r = await guest.get(src);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("content-type"), "image/jpeg");
   assert.match(r.headers.get("cache-control"), /immutable/);
-  assert.equal((await guest.get(`/img/${sea.id}/rev000/s.jpg`)).status, 404);
-  assert.equal((await guest.get(`/img/${sea.id}/${sea.rev}/huge.jpg`)).status, 404);
+  assert.equal((await guest.get(src.replace(/\?k=.*/, ""))).status, 404);
+  assert.equal((await guest.get(src.replace(/k=\w/, "k=x"))).status, 404);
+  assert.equal((await guest.get(src.replace("/s.jpg", "/huge.jpg"))).status, 404);
+  assert.equal((await guest.get(await signed(await byTitle("broken")))).status, 404, "Dropbox cannot make a picture of it");
+  assert.equal((await guest.get("/api/me")).data.key, undefined, "only who is logged in gets the key");
   // the photo itself, for painting at full size: only for who is logged in, and only kinds a browser can show
   const o = `/api/photos/${encodeURIComponent(sea.id)}/original?rev=${sea.rev}`;
   assert.equal((await guest.get(o)).status, 401);
   const full = await user.get(o);
   assert.equal(full.status, 200);
   assert.equal(full.headers.get("content-type"), "image/jpeg");
-  assert.equal((await user.get(`/api/photos/${encodeURIComponent(sea.id)}/original?rev=rev000`)).status, 404);
+  assert.equal((await user.get("/api/photos/nothing/original?rev=x")).status, 404);
 });
 
-test("changes in Dropbox come along, and a moved photo keeps its title", async () => {
+test("changes in Dropbox come along, and titles are the file names", async () => {
   const face = await byTitle("face");
-  await admin.patch(`/api/photos/${face.id}`, { title: "Yellow face" });
-  box.move("/Paintings/face.png", "/Empty/face2.png");
+  const named = await admin.patch(`/api/photos/${face.id}`, { title: "Yellow/face" });
+  assert.equal(named.data.title, "Yellow face");
+  assert.ok(box.files.has("/paintings/yellow face.png"));
+  box.move("/Paintings/Yellow face.png", "/Empty/Yellow face.png");
   box.remove("/top.jpg");
   box.put("/new.jpg");
-  await syncAll();
   const moved = await byTitle("Yellow face");
   assert.equal(moved.id, face.id);
   assert.equal(moved.folder, "/empty");
@@ -114,13 +150,11 @@ test("changes in Dropbox come along, and a moved photo keeps its title", async (
   // a folder with a similar name survives when the other is deleted
   box.put("/Many more/x1.jpg");
   box.remove("/Many");
-  await syncAll();
   assert.ok(await byTitle("x1"));
   assert.equal(await byTitle("7"), undefined);
-  // Dropbox asks to start over: titles stay, and what is gone goes
+  // Dropbox asks to start over: the browser reads everything again
   box.state.reset = true;
   box.remove("/new.jpg");
-  await syncAll();
   assert.ok(await byTitle("Yellow face"));
   assert.equal(await byTitle("new"), undefined);
   assert.ok(await byTitle("wide sea"));
@@ -131,62 +165,55 @@ test("uploading, folders and deleting", async () => {
   assert.equal((await admin.post("/api/folders", { name: "Top" })).status, 400);
   assert.equal((await admin.post("/api/folders", { name: "Top", parent: "" })).status, 400);
   box.folder("/Été 2026");
-  await syncAll();
   // users make folders inside another one, and move photos around
   const inner = await user.post("/api/folders", { name: "Binnen", parent: "/été 2026" });
   assert.equal(inner.data.id, "/été 2026/binnen");
   assert.equal((await user.post("/api/folders", { name: "binnen", parent: "/été 2026" })).status, 409);
-  assert.equal((await user.post("/api/folders", { name: "x", parent: "/nothing" })).status, 404);
+  assert.equal((await user.post("/api/folders", { name: "x", parent: "no slash" })).status, 400);
   assert.equal((await guest.post("/api/folders", { name: "x" })).status, 401);
   const sea = await byTitle("wide sea"),
     yellow = await byTitle("Yellow face");
   box.put("/Été 2026/Binnen/wide sea.jpg");
-  let mv = await user.post("/api/photos/move", { ids: [sea.id, yellow.id], folder: inner.data.id });
+  let mv = await user.post("/api/photos/move", { files: [sea, yellow], folder: inner.data.id });
   assert.equal(mv.data.moved, 2, JSON.stringify(mv));
-  const there = await byTitle("wide sea");
-  assert.equal(there?.id, sea.id, "same photo with the same title, so galleries keep it");
-  assert.equal(there.folder, "/été 2026/binnen");
-  assert.ok(box.files.has("/été 2026/binnen/wide sea (1).jpg"), "a photo with the same name is not overwritten");
-  assert.equal((await byTitle("Yellow face")).folder, "/été 2026/binnen");
-  await syncAll();
-  assert.equal((await byTitle("Yellow face")).id, yellow.id);
-  assert.equal((await admin.get("/api/photos")).data.photos.filter((p) => p.id === sea.id).length, 1);
-  mv = await user.post("/api/photos/move", { ids: [sea.id], folder: "" });
+  const there = await file(sea.id);
+  assert.equal(there.folder, "/été 2026/binnen", "the same photo, so galleries keep it");
+  assert.equal(there.title, "wide sea (1)", "a photo with the same name is not overwritten");
+  assert.equal((await file(yellow.id)).folder, "/été 2026/binnen");
+  mv = await user.post("/api/photos/move", { files: [await file(sea.id)], folder: "" });
   assert.equal(mv.data.moved, 1);
-  assert.equal((await admin.get("/api/photos")).data.photos.find((p) => p.id === sea.id).folder, "");
-  await user.post("/api/photos/move", { ids: [sea.id, yellow.id], folder: "/paintings" });
-  await user.post("/api/photos/move", { ids: [yellow.id], folder: "/empty" });
-  // a file that is no photo can only be moved
+  assert.equal((await file(sea.id)).folder, "");
+  await user.post("/api/photos/move", { files: [await file(sea.id)], folder: "/paintings" });
+  await admin.patch(`/api/photos/${sea.id}`, { title: "wide sea" });
+  await user.post("/api/photos/move", { files: [await file(yellow.id)], folder: "/empty" });
+  assert.equal((await file(sea.id)).folder, "/paintings");
+  assert.equal((await file(sea.id)).title, "wide sea");
+  // a file that is no photo is moved the same way
   box.put("/Paintings/notes.txt");
   const notes = (await user.get("/api/folders/files?id=%2Fpaintings")).data.files.find((f) => f.name === "notes.txt");
-  assert.equal((await user.post("/api/photos/move", { ids: [notes.id], folder: "/empty" })).data.moved, 1);
+  assert.equal((await user.post("/api/photos/move", { files: [notes], folder: "/empty" })).data.moved, 1);
   assert.ok((await user.get("/api/folders/files?id=%2Fempty")).data.files.some((f) => f.name === "notes.txt"));
-  assert.equal((await user.post("/api/photos/move", { ids: [box.files.get("/paintings").id.slice(3)], folder: "/empty" })).status, 400, "not a folder");
-  for (const bad of [{ ids: [], folder: "" }, { ids: "x", folder: "" }, { ids: [sea.id] }])
-    assert.equal((await user.post("/api/photos/move", bad)).status, 400);
-  assert.equal((await user.post("/api/photos/move", { ids: [sea.id], folder: "/nothing" })).status, 404);
-  assert.equal((await guest.post("/api/photos/move", { ids: [sea.id], folder: "" })).status, 401);
+  for (const bad of [{ files: [], folder: "" }, { files: "x", folder: "" }, { files: [sea] }, { files: [{ id: sea.id }], folder: "" }])
+    assert.equal((await user.post("/api/photos/move", bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await user.post("/api/photos/move", { files: [{ id: "nothing", name: "x.jpg" }], folder: "/empty" })).status, 404);
+  assert.equal((await guest.post("/api/photos/move", { files: [sea], folder: "" })).status, 401);
   // folders move into other folders, with what is in them; the top folders stay
   box.put("/Été 2026/Binnen/inside.jpg");
-  await syncAll();
   const inside = await byTitle("inside");
   const fm = await user.post("/api/folders/move", { id: "/été 2026/binnen", to: "/paintings" });
   assert.equal(fm.data.id, "/paintings/binnen", JSON.stringify(fm.data));
-  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
-  assert.ok((await admin.get("/api/photos")).data.folders.some((f) => f.path === "/Paintings/Binnen"));
-  assert.ok(!(await admin.get("/api/photos")).data.folders.some((f) => f.id === "/été 2026/binnen"));
-  await syncAll();
-  assert.equal((await byTitle("inside")).id, inside.id, "the same photo, so galleries keep it");
-  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
-  // two moves before Dropbox is read again leave no folder behind
+  const after = await listAll();
+  assert.equal(after.photos.find((p) => p.id === inside.id).folder, "/paintings/binnen", "the same photo, so galleries keep it");
+  assert.ok(after.folders.some((f) => f.path.endsWith("/Binnen")));
+  assert.ok(!after.folders.some((f) => f.id === "/été 2026/binnen"));
+  // two moves before the browser asks again leave no folder behind
   await user.post("/api/folders/move", { id: "/paintings/binnen", to: "/empty" });
   await user.post("/api/folders/move", { id: "/empty/binnen", to: "/paintings" });
-  await syncAll();
   assert.deepEqual(
-    (await admin.get("/api/photos")).data.folders.filter((f) => f.id.endsWith("/binnen")).map((f) => f.id),
+    (await listAll()).folders.filter((f) => f.id.endsWith("/binnen")).map((f) => f.id),
     ["/paintings/binnen"],
   );
-  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
+  assert.equal((await file(inside.id)).folder, "/paintings/binnen");
   for (const [id, to] of [
     ["/paintings", "/empty"],
     ["/paintings/binnen", ""],
@@ -199,12 +226,10 @@ test("uploading, folders and deleting", async () => {
   // a folder gets another name; its photos keep their id
   const rn = await user.post("/api/folders/rename", { id: "/paintings/binnen", name: "Binnen/kant" });
   assert.equal(rn.data.id, "/paintings/binnen kant", JSON.stringify(rn.data));
-  assert.equal((await byTitle("inside")).folder, "/paintings/binnen kant");
-  assert.equal((await byTitle("inside")).id, inside.id);
-  await syncAll();
-  assert.equal((await byTitle("inside")).folder, "/paintings/binnen kant");
+  assert.equal((await file(inside.id)).folder, "/paintings/binnen kant");
   assert.equal((await user.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "  " })).status, 400);
   assert.equal((await user.post("/api/folders/rename", { id: "/nothing", name: "x" })).status, 404);
+  assert.equal((await user.post("/api/folders/rename", { id: "/schilderstudio", name: "x" })).status, 400);
   assert.equal((await guest.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "x" })).status, 401);
   await user.post("/api/folders/rename", { id: "/paintings/binnen kant", name: "Binnen" });
   const up = await admin.post(`/api/photos?folder=${encodeURIComponent("/été 2026")}&name=${encodeURIComponent("wide één.jpg")}`, tinyJpeg(480, 320));
@@ -252,8 +277,7 @@ test("a user paints and makes galleries, and nothing more", async () => {
     assert.equal((await guest[m](path, b)).status, 401, `guest ${m} ${path}`);
   }
   for (const [m, path, b] of [
-    ["get", "/api/photos"],
-    ["post", "/api/photos/sync"],
+    ["get", "/api/photos/changes"],
     ["post", "/api/paintings?title=x", tinyJpeg(9, 9)],
     ["get", "/api/galleries"],
     ["put", "/api/galleries/abcdef", {}],
@@ -265,22 +289,23 @@ test("a user paints and makes galleries, and nothing more", async () => {
 test("galleries", async () => {
   const sea = await byTitle("wide sea"),
     face = await byTitle("Yellow face");
-  const deep = { id: "gallery-deep", name: "Deep", look: "dive", bg: "drawn", works: [{ photo: face.id, title: "", spots: [] }], version: 0 };
+  const work = (p, ar, rest) => ({ photo: p.id, rev: p.rev, ar, name: p.title, title: "", spots: [], ...rest });
+  const deep = { id: "gallery-deep", name: "Deep", look: "dive", bg: "drawn", works: [work(face, 0.75)], version: 0 };
   const main = {
     id: "gallery-main",
     name: "Main",
     look: "line",
-    bg: `photo-${sea.id}`,
+    bg: `photo-${sea.id}~${sea.rev}`,
     works: [
-      {
-        photo: sea.id,
+      work(sea, 1.5, {
         title: "My sea",
         spots: [
           { b: [0.1, 0.1, 0.3, 0.3], to: "gallery-deep" },
           { b: [0, 0, 1, 1], to: "gone" },
         ],
-      },
-      { photo: "gone", title: "", spots: [] },
+      }),
+      { photo: "gone", rev: "", ar: 1, name: "", title: "", spots: [] },
+      work(face, 0.75, { gone: true }),
     ],
     version: 0,
   };
@@ -291,7 +316,8 @@ test("galleries", async () => {
   assert.equal(show.works[0].t, "My sea");
   assert.equal(show.works[0].ar, 1.5);
   assert.equal(show.bg, "own");
-  assert.ok(show.bgSrc);
+  assert.match(show.bgSrc, /\?k=\w{20}$/);
+  assert.equal((await guest.get(show.works[0].src)).status, 200, "visitors may see the pictures of a gallery");
   assert.deepEqual(
     show.works[0].spots.map((s) => [s.to, s.t, s.cover.k]),
     [["gallery-deep", "Deep", face.id]],
@@ -300,7 +326,14 @@ test("galleries", async () => {
   assert.equal((await admin.put("/api/galleries/gallery-main", { ...main, name: "Newer", version })).status, 200);
   assert.equal((await user.put("/api/galleries/gallery-main", { ...main, name: "Older", version })).status, 409);
   assert.equal((await user.put("/api/galleries/gallery-main", { ...main, version: 0 })).status, 409);
-  for (const bad of [{ look: "x" }, { bg: "url(x)" }, { works: [{ photo: 1, spots: [] }] }, { works: [{ photo: "a", spots: [{ b: [0, 0, 2, 1], to: "x" }] }] }])
+  for (const bad of [
+    { look: "x" },
+    { bg: "url(x)" },
+    { bg: `photo-${sea.id}` },
+    { works: [{ photo: 1, rev: "r", ar: 1, spots: [] }] },
+    { works: [{ photo: "a", rev: "r", spots: [] }] },
+    { works: [{ photo: "a", rev: "r", ar: 1, spots: [{ b: [0, 0, 2, 1], to: "x" }] }] },
+  ])
     assert.equal((await user.put("/api/galleries/other-one", { ...deep, ...bad })).status, 400, JSON.stringify(bad));
   assert.equal((await user.put("/api/galleries/other-one", { ...deep, name: " " })).status, 400);
 });
@@ -352,7 +385,8 @@ test("Loodsloper: painted rooms and places that open a gallery", async () => {
     200,
   );
   let s = (await guest.get("/api/site")).data;
-  assert.match(s.painted["begin-main"], /^\/img\//);
+  assert.match(s.painted["begin-main"], /^\/img\/.+\?k=\w{20}$/);
+  assert.equal((await guest.get(s.painted["begin-main"])).status, 200);
   assert.deepEqual(
     s.openings.map((o) => [o.room, o.b, o.gallery, o.name]),
     [["begin-main", [0.1, 0.2, 0.3, 0.4], "gallery-main", "Newer"]],
@@ -405,12 +439,10 @@ test("passwords and accounts", async () => {
   assert.equal((await admin.get("/api/me")).data.user, null);
 });
 
-test("the timer reads Dropbox, and guessing passwords stops", async () => {
-  box.put("/by timer.jpg");
+test("the timer runs, and guessing passwords stops", async () => {
   const ran = await fetch(`${site.url}/cdn-cgi/handler/scheduled?cron=*/30+*+*+*+*`);
   assert.equal(await ran.text(), "ok");
   await admin.post("/api/login", { email: ADMIN.email, password: "my newest password" });
-  assert.ok(await byTitle("by timer"));
   assert.equal((await admin.del("/api/dropbox")).status, 200);
   assert.equal((await admin.get("/api/dropbox")).data.connected, false);
   let last;

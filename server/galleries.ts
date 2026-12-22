@@ -1,7 +1,19 @@
 import { newId } from "./auth";
 import { Problem, type Env } from "./env";
-import { byId } from "./photos";
-import { BACKGROUNDS, buildShow, LOOKS, photoSrc, type Box, type Gallery, type GalleryWork } from "../shared/show";
+import { current } from "./photos";
+import { BACKGROUNDS, buildShow, LOOKS, ownBg, photoSrc, type Box, type Gallery, type GalleryWork } from "../shared/show";
+import { makeKey, sign } from "../shared/sign";
+
+/** Signs photos for pictures that visitors may see */
+let key: Promise<string> | null = null;
+export async function signer(env: Env, ids: string[]) {
+  key ??= makeKey(env.DROPBOX_SECRET ?? "");
+  const k = await key,
+    all = [...new Set(ids)];
+  const signed = new Map(await Promise.all(all.map(async (id) => [id, await sign(k, id)] as const)));
+  return (id: string) => signed.get(id);
+}
+export const imgKey = (env: Env) => (key ??= makeKey(env.DROPBOX_SECRET ?? ""));
 
 interface Row {
   id: string;
@@ -34,20 +46,33 @@ export async function save(env: Env, id: string, b: Record<string, any>) {
   if (
     !/^[\w-]{6,40}$/.test(id) ||
     !LOOKS.includes(b.look) ||
-    !(BACKGROUNDS.includes(bg) || /^photo-[\w-]{1,80}$/.test(bg)) ||
+    !(BACKGROUNDS.includes(bg) || (bg.length < 160 && ownBg(bg))) ||
     !Array.isArray(b.works) ||
     b.works.length > 200
   )
     throw new Problem(400, "That request was not complete.");
   const works: GalleryWork[] = b.works.map((w: any) => {
-    if (typeof w?.photo !== "string" || w.photo.length > 90 || !Array.isArray(w.spots) || w.spots.length > 12)
+    if (
+      typeof w?.photo !== "string" ||
+      w.photo.length > 90 ||
+      typeof w.rev !== "string" ||
+      !/^\w{0,64}$/.test(w.rev) ||
+      typeof w.ar !== "number" ||
+      !(w.ar > 0.01 && w.ar < 100) ||
+      !Array.isArray(w.spots) ||
+      w.spots.length > 12
+    )
       throw new Problem(400, "That request was not complete.");
     return {
       photo: w.photo,
+      rev: w.rev,
+      ar: w.ar,
+      name: String(w.name ?? "").slice(0, 160),
       title: String(w.title ?? "")
         .trim()
         .slice(0, 160),
       spots: w.spots.map((s: any) => ({ b: box(s?.b), to: String(s?.to ?? "").slice(0, 40) })),
+      ...(w.gone || !w.rev ? { gone: true } : {}),
     };
   });
   const old = Number(b.version) || 0,
@@ -72,8 +97,8 @@ export async function show(env: Env, id: string) {
     to = [...new Set(g.works.flatMap((w) => w.spots.map((s) => s.to)))];
   const { results } = await env.DB.prepare("SELECT * FROM galleries WHERE id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(to)).all<Row>(),
     behind = results.map(gallery);
-  const photos = await byId(env, [g.bg.replace(/^photo-/, ""), ...[g, ...behind].flatMap((x) => x.works.map((w) => w.photo))]);
-  return buildShow(g, new Map(behind.map((b) => [b.id, b])), photos);
+  const k = await signer(env, [ownBg(g.bg)?.id ?? "", ...[g, ...behind].flatMap((x) => x.works.map((w) => w.photo))]);
+  return buildShow(g, new Map(behind.map((b) => [b.id, b])), k);
 }
 
 // ---------------------------------------------------------------- Loodsloper
@@ -83,20 +108,20 @@ export const roomKey = (k: string) => {
 };
 export async function rooms(env: Env) {
   const [r, o] = await env.DB.batch<any>([
-    env.DB.prepare("SELECT * FROM rooms"),
+    env.DB.prepare("SELECT * FROM painted"),
     env.DB.prepare("SELECT o.id, o.room, o.x, o.y, o.w, o.h, o.gallery, g.name FROM openings o JOIN galleries g ON g.id = o.gallery"),
   ]);
-  const P = await byId(
+  const k = await signer(
     env,
     r.results.map((q: any) => q.photo),
   );
   return {
     painted: Object.fromEntries(
-      r.results.flatMap((q: any) => {
-        const p = P.get(q.photo);
-        return p ? [[q.key, { src: photoSrc(p, "l"), small: photoSrc(p, "s"), photo: p.id, show: !!q.show }]] : [];
+      r.results.map((q: any) => {
+        const p = { id: q.photo, rev: q.rev, k: k(q.photo) };
+        return [q.key, { src: photoSrc(p, "l"), small: photoSrc(p, "s"), photo: p.id, rev: p.rev, show: !!q.show }];
       }),
-    ) as Record<string, { src: string; small: string; photo: string; show: boolean }>,
+    ) as Record<string, { src: string; small: string; photo: string; rev: string; show: boolean }>,
     openings: o.results.map((q: any) => ({ id: q.id, room: q.room, b: [q.x, q.y, q.w, q.h] as Box, gallery: q.gallery, name: q.name })),
   };
 }
@@ -124,4 +149,16 @@ export async function setOpenings(env: Env, key: string, value: unknown) {
       "INSERT INTO openings SELECT value ->> 'id', ?1, value ->> 'x', value ->> 'y', value ->> 'w', value ->> 'h', value ->> 'g' FROM json_each(?2) WHERE value ->> 'g' IN (SELECT id FROM galleries)",
     ).bind(key, JSON.stringify(rows)),
   ]);
+}
+
+/** A room painted with a photo; its version comes from Dropbox, which also says whether the photo is there */
+export async function paint(env: Env, key: string, b: Record<string, unknown>) {
+  roomKey(key);
+  if (typeof b.photo === "string") {
+    const rev = await current(env, b.photo);
+    await env.DB.prepare("INSERT OR REPLACE INTO painted VALUES (?1, ?2, ?3, 1)").bind(key, b.photo, rev).run();
+  } else
+    await env.DB.prepare("UPDATE painted SET show = ?2 WHERE key = ?1")
+      .bind(key, b.show ? 1 : 0)
+      .run();
 }

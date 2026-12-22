@@ -7,6 +7,7 @@ import * as galleries from "./galleries";
 import * as map from "./map";
 import * as photos from "./photos";
 import { ensureSchema } from "./schema";
+import { sign } from "../shared/sign";
 
 type App = { Bindings: Env; Variables: { user: User | null } };
 type C = Context<App>;
@@ -58,18 +59,24 @@ const email = (v: unknown) => {
 app.get("/api/site", async (c) => c.json(await galleries.site(c.env)));
 app.get("/api/show/:id", async (c) => c.json(await galleries.show(c.env, c.req.param("id"))));
 
+// A picture of a photo, made by Dropbox. Only with the photo's signature (shared/sign.ts), and without the database:
+// the picture is always of the photo as it is now, and the version in the address only keeps old pictures out of caches.
 const SIZES: Record<string, string> = { s: "w480h320", m: "w1024h768", l: "w2048h1536" };
 app.get("/img/:id/:rev/:size", async (c) => {
-  const { id, rev, size } = c.req.param(),
+  const { id, size } = c.req.param(),
     dims = SIZES[size.replace(/\.jpg$/, "")];
-  if (!dims) return c.notFound();
+  if (!dims || id.length > 90 || c.req.query("k") !== (await sign(await galleries.imgKey(c.env), id))) return c.notFound();
   const cache = (caches as unknown as { default: Cache }).default,
     key = new Request(new URL(c.req.path, c.req.url));
   const hit = await cache.match(key);
   if (hit) return hit;
-  await ensureSchema(c.env.DB);
-  if (!(await c.env.DB.prepare("SELECT 1 FROM photos WHERE id = ?1 AND rev = ?2").bind(id, rev).first())) return c.notFound();
-  const r = await dropbox.picture(c.env, rev, dims);
+  let r: Response;
+  try {
+    r = await dropbox.picture(c.env, id, dims);
+  } catch (e) {
+    if (e instanceof Problem && e.status === 404) return c.notFound();
+    throw e;
+  }
   const out = new Response(r.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" } }); // a changed photo gets a new address
   c.executionCtx.waitUntil(cache.put(key, out.clone()));
   return out;
@@ -87,7 +94,7 @@ app.post("/api/login", async (c) => {
       c.req.header("CF-Connecting-IP") ?? "local",
     );
   setCookie(c, COOKIE, t.token, { httpOnly: true, secure: secure(c), sameSite: "Lax", path: "/", maxAge: t.maxAge });
-  return c.json({ user: await userFor(c.env, t.token) });
+  return c.json({ user: await userFor(c.env, t.token), key: await galleries.imgKey(c.env) });
 });
 app.post("/api/logout", async (c) => {
   const t = getCookie(c, COOKIE);
@@ -98,7 +105,8 @@ app.post("/api/logout", async (c) => {
   deleteCookie(c, COOKIE, { path: "/" });
   return c.json({});
 });
-app.get("/api/me", (c) => c.json({ user: c.get("user") }));
+// who is logged in, and the key their browser signs the photos in its list with
+app.get("/api/me", async (c) => c.json({ user: c.get("user"), ...(c.get("user") ? { key: await galleries.imgKey(c.env) } : {}) }));
 app.patch("/api/me", async (c) => {
   const u = someone(c),
     b = await body(c);
@@ -200,17 +208,14 @@ app.delete("/api/dropbox", async (c) => {
   return c.json({});
 });
 
-app.get("/api/photos", async (c) => {
+// what changed in Dropbox since the cursor; the browser keeps the list of photos itself
+app.get("/api/photos/changes", async (c) => {
   someone(c);
-  return c.json(await photos.list(c.env));
+  return c.json(await photos.changes(c.env, c.req.query("cursor") ?? ""));
 });
 app.get("/api/folders/files", async (c) => {
   someone(c);
   return c.json({ files: await photos.filesIn(c.env, c.req.query("id") ?? "") });
-});
-app.post("/api/photos/sync", async (c) => {
-  someone(c);
-  return c.json(await photos.sync(c.env));
 });
 const MAX = 20 * 1024 * 1024; // larger photos cannot be shown by Dropbox
 const sized = (c: C) => {
@@ -226,7 +231,7 @@ const bytes = async (c: C) => {
 };
 app.post("/api/photos", async (c) => {
   admin(c);
-  return c.json({ photo: await photos.add(c.env, { id: c.req.query("folder") ?? "" }, c.req.query("name") ?? "", null, await bytes(c)) });
+  return c.json({ photo: await photos.add(c.env, c.req.query("folder") ?? "", c.req.query("name") ?? "", await bytes(c)) });
 });
 /** Everyone may paint: the result becomes a new photo, in its own folder. */
 app.post("/api/paintings", async (c) => {
@@ -235,17 +240,12 @@ app.post("/api/paintings", async (c) => {
   const b = await bytes(c),
     h = new Uint8Array(b, 0, Math.min(3, b.byteLength));
   if (h[0] !== 0xff || h[1] !== 0xd8) throw new Problem(400, "Only photos can be uploaded.");
-  return c.json({ photo: await photos.add(c.env, { path: "/Schilderstudio" }, `${title}.jpg`, title, b) });
+  return c.json({ photo: await photos.add(c.env, "/Schilderstudio", `${title}.jpg`, b) });
 });
+/** A new title renames the file in Dropbox */
 app.patch("/api/photos/:id", async (c) => {
   admin(c);
-  const t = String((await body(c)).title ?? "")
-    .trim()
-    .slice(0, 160);
-  await c.env.DB.prepare("UPDATE photos SET title = ?2 WHERE id = ?1")
-    .bind(c.req.param("id"), t || null)
-    .run();
-  return c.json({});
+  return c.json(await photos.retitle(c.env, c.req.param("id"), (await body(c)).title));
 });
 /** The photo itself, larger than the pictures above, for the paint studio. Too large or a kind browsers cannot show: 404, and the studio uses the large picture. */
 const ORIGINAL: Record<string, string> = {
@@ -264,9 +264,7 @@ app.get("/api/photos/:id/original", async (c) => {
     key = new Request(new URL(`/original/${encodeURIComponent(id)}/${encodeURIComponent(rev)}`, c.req.url));
   let hit = await cache.match(key);
   if (!hit) {
-    if (!(await c.env.DB.prepare("SELECT 1 FROM photos WHERE id = ?1 AND rev = ?2").bind(id, rev).first()))
-      return c.json({ error: "That photo is no longer there." }, 404);
-    const o = await dropbox.original(c.env, rev),
+    const o = await dropbox.original(c.env, id),
       type = ORIGINAL[o.name.split(".").pop()!.toLowerCase()];
     if (!type || o.size > 30_000_000) {
       await o.r.body?.cancel();
@@ -306,7 +304,7 @@ app.post("/api/folders/rename", async (c) => {
 app.post("/api/photos/move", async (c) => {
   someone(c);
   const b = await body(c);
-  return c.json(await photos.move(c.env, b.ids, b.folder));
+  return c.json(await photos.move(c.env, b.files, b.folder));
 });
 app.delete("/api/folders", async (c) => {
   admin(c);
@@ -336,14 +334,7 @@ app.get("/api/rooms", async (c) => {
 });
 app.put("/api/rooms/:key", async (c) => {
   someone(c);
-  const b = await body(c),
-    key = galleries.roomKey(c.req.param("key"));
-  if (typeof b.photo === "string" && !(await photos.byId(c.env, [b.photo])).size) throw new Problem(404, "That photo is no longer there.");
-  if (typeof b.photo === "string") await c.env.DB.prepare("INSERT OR REPLACE INTO rooms VALUES (?1, ?2, 1)").bind(key, b.photo).run();
-  else
-    await c.env.DB.prepare("UPDATE rooms SET show = ?2 WHERE key = ?1")
-      .bind(key, b.show ? 1 : 0)
-      .run();
+  await galleries.paint(c.env, c.req.param("key"), await body(c));
   return c.json({});
 });
 app.put("/api/rooms/:key/openings", async (c) => {
@@ -367,10 +358,9 @@ app.all("/api/*", (c) => c.json({ error: "This does not exist." }, 404));
 
 export default {
   fetch: app.fetch,
-  /** Every half hour: pick up photos that were put in Dropbox directly. */
+  /** Every half hour, until it is done: titles given on the site before become file names in Dropbox. */
   async scheduled(_: ScheduledController, env: Env) {
     await ensureSchema(env.DB);
-    if (!(await dropbox.status(env)).connected) return;
-    for (let i = 0; i < 4 && (await photos.sync(env)).more; i++);
+    await photos.moveTitles(env);
   },
 } satisfies ExportedHandler<Env>;

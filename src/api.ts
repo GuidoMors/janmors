@@ -20,8 +20,11 @@ export interface Painted {
   src: string;
   small: string;
   photo: string;
+  rev: string;
   show: boolean;
 }
+/** One page of what changed in Dropbox: a photo, a folder, or a path that is gone */
+export type Change = { t: "f"; id: string; p: string; r: string; m: string } | { t: "d"; p: string } | { t: "x"; p: string };
 export interface Folder {
   id: string;
   path: string;
@@ -59,20 +62,20 @@ export const api = {
   site: () => send<{ painted: Record<string, string>; openings: Opening[] }>("GET", "/site"),
   show: (id: string) => send<Show>("GET", `/show/${q(id)}`),
 
-  me: () => send<{ user: User | null }>("GET", "/me"),
-  login: (email: string, password: string) => send<{ user: User }>("POST", "/login", { email, password }),
+  /** `key` signs the photos in the list, so their pictures may be shown */
+  me: () => send<{ user: User | null; key?: string }>("GET", "/me"),
+  login: (email: string, password: string) => send<{ user: User; key: string }>("POST", "/login", { email, password }),
   logout: () => send("POST", "/logout"),
   saveMe: (me: { name?: string; lang?: Lang }) => send<{ user: User }>("PATCH", "/me", me),
   myPassword: (current: string, next: string) => send("POST", "/me/password", { current, next }),
 
-  photos: () => send<{ photos: Photo[]; folders: Folder[] }>("GET", "/photos"),
-  sync: () => send<{ more: boolean; changed: boolean }>("POST", "/photos/sync"),
+  changes: (cursor: string) => send<{ entries: Change[]; cursor: string; more: boolean }>("GET", `/photos/changes?cursor=${q(cursor)}`),
   upload: (folder: string, name: string, file: Blob) => send<{ photo: Photo }>("POST", `/photos?folder=${q(folder)}&name=${q(name)}`, file),
   savePainting: (title: string, picture: Blob) => send<{ photo: Photo }>("POST", `/paintings?title=${q(title)}`, picture),
-  renamePhoto: (id: string, title: string) => send("PATCH", `/photos/${q(id)}`, { title }),
+  renamePhoto: (id: string, title: string) => send<{ title: string }>("PATCH", `/photos/${q(id)}`, { title }),
   deletePhoto: (id: string) => send("DELETE", `/photos/${q(id)}`),
   makeFolder: (name: string, parent: string) => send<{ id: string }>("POST", "/folders", { name, parent }),
-  movePhotos: (ids: string[], folder: string) => send<{ moved: number }>("POST", "/photos/move", { ids, folder }),
+  movePhotos: (files: { id: string; name: string }[], folder: string) => send<{ moved: number }>("POST", "/photos/move", { files, folder }),
   moveFolder: (id: string, to: string) => send<{ id: string }>("POST", "/folders/move", { id, to }),
   renameFolder: (id: string, name: string) => send<{ id: string }>("POST", "/folders/rename", { id, name }),
   deleteFolder: (id: string) => send("DELETE", `/folders?id=${q(id)}`),

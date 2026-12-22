@@ -1,6 +1,19 @@
 // Behind the door: logging in, the menu, and what the pages share.
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import type { Photo } from "../../shared/show";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { bgOf, ownBg, photoSrc, type Photo } from "../../shared/show";
 import { api, ApiError, type Folder, type User } from "../api";
 import { translator, type T } from "../i18n";
 import { useLang } from "../loodsloper/Loodsloper";
@@ -8,6 +21,7 @@ import { go, usePlace } from "../router";
 import { sendWaiting } from "../studio/keep";
 import Accounts from "./Accounts";
 import Galleries from "./Galleries";
+import { library, shapeOf, type Changed } from "./library";
 import Paint from "./Paint";
 import Photos from "./Photos";
 import Rooms from "./Rooms";
@@ -23,8 +37,8 @@ interface Shared {
   setMe: (u: User | null) => void;
   photos: Photo[];
   folders: Folder[];
-  /** reads the photo list again, after looking for changes in Dropbox when `sync` is true */
-  refresh: (sync?: boolean) => Promise<void>;
+  /** asks Dropbox what changed, and shows the list again */
+  refresh: () => Promise<void>;
   /** changes the list here at once, before Dropbox has done it, so moving feels instant */
   adjust: (change: (list: { photos: Photo[]; folders: Folder[] }) => { photos: Photo[]; folders: Folder[] }) => void;
   /** 'loading' until the first list is there */
@@ -53,13 +67,19 @@ export function Link({ to, className, children, ...rest }: { to: string; classNa
   );
 }
 
+/** signs the photos in the list (shared/sign.ts); comes with logging in */
+let signKey = "";
+
 export default function Admin() {
   const [lang] = useLang(),
     [me, setMe] = useState<User | null | undefined>();
   const { path } = usePlace();
   useEffect(() => {
     api.me().then(
-      (r) => setMe(r.user),
+      (r) => {
+        signKey = r.key ?? "";
+        setMe(r.user);
+      },
       () => setMe(null),
     );
   }, []);
@@ -86,7 +106,9 @@ function Login({ t, onUser }: { t: T; onUser: (u: User) => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      onUser((await api.login(email, password)).user);
+      const r = await api.login(email, password);
+      signKey = r.key;
+      onUser(r.user);
     } catch (x) {
       setNote(t(x instanceof Error ? x.message : ""));
       setBusy(false);
@@ -155,29 +177,25 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
     [t, say, setMe],
   );
 
-  const refresh = useCallback(
-    async (sync = false) => {
-      await attempt(async () => {
-        setList(await api.photos());
-        if (!(await api.dropbox()).connected) return setState("no-dropbox");
-        setState("ready");
-        // the list is long, so it is only read again now and then while many photos come in, and at the end
-        let changed = false;
-        for (let round = 1; sync; round++) {
-          const r = await api.sync();
-          changed ||= r.changed;
-          if (changed && (!r.more || [1, 5, 25, 100].includes(round))) {
-            setList(await api.photos());
-            changed = false;
-          }
-          if (!r.more) break;
-        }
-      });
-    },
-    [attempt],
-  );
+  // the list of photos lives on this device (library.ts); this asks Dropbox what changed, which is nearly always little or nothing
+  const account = useRef<string | null>(null);
+  const refresh = useCallback(async () => {
+    await attempt(async () => {
+      if (account.current === null) {
+        const d = await api.dropbox();
+        if (!d.connected) return setState("no-dropbox");
+        account.current = d.account ?? "";
+        await library.start(account.current, signKey);
+        setList(library.list());
+      }
+      setState("ready");
+      const c = await library.sync(() => setList(library.list()));
+      if (c.any) setList(library.list());
+      if (c.gone.size || c.renewed.size) void heal(c);
+    });
+  }, [attempt]);
   useEffect(() => {
-    void refresh(true);
+    void refresh();
   }, []);
   // paintings saved without internet wait on this device; they go as soon as there is a connection
   useEffect(() => {
@@ -260,6 +278,43 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
   );
 }
 
+/**
+ * Galleries and painted rooms keep the version and name of their photos. When a photo changes or goes in Dropbox,
+ * the device that notices brings them up to date, so visitors see the photo as it is now, and nothing that is gone.
+ */
+async function heal(c: Changed) {
+  try {
+    const { galleries } = await api.galleries();
+    for (const g of galleries) {
+      let touched = false;
+      const works = await Promise.all(
+        g.works.map(async (w) => {
+          if (c.gone.has(w.photo)) {
+            touched ||= !w.gone;
+            return { ...w, gone: true };
+          }
+          const n = c.renewed.get(w.photo);
+          if (!n || (n.rev === w.rev && n.title === w.name)) return w;
+          touched = true;
+          return { ...w, rev: n.rev, name: n.title, ar: await shapeOf(photoSrc(n, "s")), gone: undefined };
+        }),
+      );
+      const own = ownBg(g.bg),
+        n = own && c.renewed.get(own.id),
+        bg = own && c.gone.has(own.id) ? "drawn" : n && n.rev !== own.rev ? bgOf(n) : g.bg;
+      if (touched || bg !== g.bg) await api.saveGallery({ ...g, works, bg }).catch(() => {});
+    }
+    const r = await api.rooms();
+    for (const [key, p] of Object.entries(r.painted)) {
+      const n = c.renewed.get(p.photo);
+      if (c.gone.has(p.photo) && p.show) await api.showRoom(key, false).catch(() => {});
+      else if (n && n.rev !== p.rev) await api.paintRoom(key, p.photo).catch(() => {});
+    }
+  } catch {
+    // no connection: the next device that notices does it
+  }
+}
+
 /** A red question with a yes and a no */
 export function Sure({ question, yes, no, onYes, onNo }: { question: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
   return (
@@ -300,7 +355,7 @@ export function PhotoPicker({ label, onPick }: { label: (title: string) => strin
       <div className="picker-grid">
         {list.slice(0, max).map((p) => (
           <button key={p.id} aria-label={label(p.title)} title={p.title} onClick={() => onPick(p)}>
-            <img loading="lazy" alt="" src={`/img/${p.id}/${p.rev}/s.jpg`} />
+            <img loading="lazy" alt="" src={photoSrc(p, "s")} />
           </button>
         ))}
       </div>

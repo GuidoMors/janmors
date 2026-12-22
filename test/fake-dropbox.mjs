@@ -54,7 +54,8 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
     }
   };
   const plain = ({ data, ...e }) => e,
-    byRev = (path) => [...files.values()].find((f) => `rev:${f.rev}` === path);
+    // a photo by "rev:..." or "id:..."
+    byRev = (path) => [...files.values()].find((f) => f[".tag"] === "file" && (`rev:${f.rev}` === path || f.id === path));
 
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -111,12 +112,17 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       if (!files.has(from_path.toLowerCase())) return problem("from_lookup/not_found/..");
       if (!files.has(to_path.toLowerCase().slice(0, to_path.lastIndexOf("/"))) && to_path.lastIndexOf("/") > 0) return problem("to/not_found/..");
       let p = to_path;
+      // only other capitals: the same file
+      if (p.toLowerCase() === from_path.toLowerCase()) {
+        move(from_path, p);
+        return json({ metadata: plain(files.get(p.toLowerCase())) });
+      }
       if (autorename === false && files.has(p.toLowerCase())) return problem("to/conflict/folder/..");
       for (let i = 1; files.has(p.toLowerCase()); i++) p = p.replace(/( \(\d+\))?(\.\w+)$/, ` (${i})$2`);
       move(from_path, p);
       return json({ metadata: plain(files.get(p.toLowerCase())) });
     }
-    if (path === "files/delete_v2") return remove(body().path) ? json({}) : problem("path_lookup/not_found/..");
+    if (path === "files/delete_v2") return remove(real(body().path)) ? json({}) : problem("path_lookup/not_found/..");
     if (path === "files/upload") {
       let { path: p } = JSON.parse(req.headers["dropbox-api-arg"]);
       for (let i = 1; files.has(p.toLowerCase()); i++) p = p.replace(/( \(\d+\))?(\.\w+)$/, ` (${i})$2`);

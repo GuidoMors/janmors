@@ -10,6 +10,7 @@ import SpotMaker from "./SpotMaker";
 import { forUpload } from "./picture";
 
 const LOOKS: Record<string, { name: string; ground?: string }> = {
+  plain: { name: "Plain gallery", ground: "A calm light wall, so the works speak for themselves." },
   line: { name: "Washing line" },
   over: { name: "Painted over", ground: "The paintings fill the whole screen." },
   stack: { name: "The stack" },

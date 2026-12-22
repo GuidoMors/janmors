@@ -1514,7 +1514,7 @@ code {
   margin-left: auto;
 }
 .gal-row .looks {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 10px;
 }
 .gal-row .looks button {
@@ -1531,7 +1531,7 @@ code {
 }
 @media (max-width: 1100px) {
   .gal-row .looks {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 .gal-bg {

@@ -46,7 +46,7 @@ export interface Show {
   works: Work[];
 }
 
-export const LOOKS = ["line", "over", "stack", "dive", "shards", "torch"];
+export const LOOKS = ["plain", "line", "over", "stack", "dive", "shards", "torch"];
 export const BACKGROUNDS = ["drawn", "garden", "evening", "wall", "lamps", "studio", "attic", "piano"];
 
 export const photoSrc = (p: { id: string; rev: string }, size: "s" | "m" | "l") => `/img/${p.id}/${p.rev}/${size}.jpg`;

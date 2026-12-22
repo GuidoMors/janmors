@@ -6,11 +6,12 @@ import type { LookBase, LookProps } from "./look";
 import Dive from "./Dive";
 import Line from "./Line";
 import Over from "./Over";
+import Plain from "./Plain";
 import Shards from "./Shards";
 import Stack from "./Stack";
 import Torch from "./Torch";
 
-const LOOKS: Record<string, ComponentType<any>> = { line: Line, over: Over, stack: Stack, dive: Dive, shards: Shards, torch: Torch };
+const LOOKS: Record<string, ComponentType<any>> = { plain: Plain, line: Line, over: Over, stack: Stack, dive: Dive, shards: Shards, torch: Torch };
 type Point = [xPercent: number, yPercent: number];
 /** A gallery on screen. The last one is on top; during a change there are two. */
 interface Slot {

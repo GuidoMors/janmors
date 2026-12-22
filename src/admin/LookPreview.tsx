@@ -18,6 +18,19 @@ function Art({ x, y, w, h, a, b, r = 0 }: { x: number; y: number; w: number; h: 
 }
 
 const DRAWINGS: Record<string, React.ReactNode> = {
+  // one large picture, the others in a row below it
+  plain: (
+    <>
+      <rect width="120" height="70" fill="#f4f5f2" />
+      <Art x={38} y={6} w={44} h={40} a={B} b={Y} />
+      <path d="M27 21l-5 5 5 5M93 21l5 5-5 5" fill="none" stroke={K} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="24" y="53" width="14" height="11" fill={R} />
+      <rect x="41" y="53" width="14" height="11" fill={B} stroke={K} strokeWidth="2" />
+      <rect x="58" y="53" width="14" height="11" fill={Y} />
+      <rect x="75" y="53" width="14" height="11" fill={R} />
+      <rect x="92" y="53" width="8" height="11" fill={B} />
+    </>
+  ),
   // works hanging on a washing line in the garden
   line: (
     <>

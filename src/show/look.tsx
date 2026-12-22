@@ -1,4 +1,4 @@
-// What the six gallery looks share. A look draws itself in a box of w by h; Show.tsx scales that box to the screen.
+// What the gallery looks share. A look draws itself in a box of w by h; Show.tsx scales that box to the screen.
 import { Component, type CSSProperties } from "react";
 import type { T } from "../i18n";
 import type { Spot, Work } from "../../shared/show";

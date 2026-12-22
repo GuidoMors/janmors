@@ -4,6 +4,7 @@ import { photoSrc } from "../../shared/show";
 import { api } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
 import { forUpload } from "./picture";
+import { edgeScroller } from "./edgeScroll";
 import { startSweep } from "./sweep";
 
 export default function Photos() {
@@ -19,7 +20,9 @@ export default function Photos() {
     [many, setMany] = useState<Set<string> | null>(null),
     [over, setOver] = useState(""),
     // the folder being dragged onto another
-    [dragging, setDragging] = useState("");
+    [dragging, setDragging] = useState(""),
+    // dragging a folder or photos near the top or bottom of the folders scrolls them
+    [nearEdge] = useState(edgeScroller);
   // what else is in the folder: files that are no photo are shown, and can only be moved
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]),
     // the folder those files belong to, once they are read
@@ -221,7 +224,7 @@ export default function Photos() {
       <div className="cols photos-page">
         {/* a light blue bar of its own, from the top of the page to the bottom, with the title and the folders */}
         <div className="folders-bar">
-          <section aria-label={t("Folders")} className="folders">
+          <section aria-label={t("Folders")} className="folders" onDragOver={nearEdge}>
             <h1>{t("Photos")}</h1>
             {pending > 0 && (
               <small className="photos-busy" role="status">

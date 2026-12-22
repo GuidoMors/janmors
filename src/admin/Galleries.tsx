@@ -250,15 +250,20 @@ export default function Galleries() {
               ) : (
                 <div className="gal-bg">
                   <figure>
-                    {own ? (
-                      <img alt="" src={photoSrc(own, "m")} />
-                    ) : (
-                      <span className={g.bg === "evening" ? "night" : ""} style={groundStyle(g.bg, g.look)} />
-                    )}
+                    {own ? <img alt="" src={photoSrc(own, "m")} /> : <span className={g.bg === "evening" ? "night" : ""} style={groundStyle(g.bg, g.look)} />}
                     <figcaption>{own ? own.title : t(groundName(g.bg, g.look))}</figcaption>
                   </figure>
                   <button className="b line" onClick={() => setBgOpen(true)}>
-                    <svg aria-hidden="true" width="22" height="18" viewBox="0 0 28 22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round">
+                    <svg
+                      aria-hidden="true"
+                      width="22"
+                      height="18"
+                      viewBox="0 0 28 22"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinejoin="round"
+                    >
                       <path d="M2 2h24v18H2ZM2 17l7-7 6 6 4-4 7 6" />
                     </svg>
                     {t("Choose another background")}
@@ -285,7 +290,13 @@ export default function Galleries() {
                         {p ? <img loading="lazy" alt="" src={photoSrc(p, "s")} /> : <span>{state === "loading" ? "" : t("This photo is gone")}</span>}
                         {n > 0 && <b className="gal-badge">{t(n === 1 ? "1 gallery" : "{n} galleries", { n })}</b>}
                       </button>
-                      <input aria-label={t("Title")} placeholder={p?.title} maxLength={160} value={w.title} onChange={(e) => setWork(i, { title: e.target.value })} />
+                      <input
+                        aria-label={t("Title")}
+                        placeholder={p?.title}
+                        maxLength={160}
+                        value={w.title}
+                        onChange={(e) => setWork(i, { title: e.target.value })}
+                      />
                       <div className="works-move">
                         <button aria-label={t("Move earlier")} disabled={i === 0} onClick={() => swap(i, i - 1)}>
                           ←

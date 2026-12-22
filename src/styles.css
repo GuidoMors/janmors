@@ -709,19 +709,6 @@ input[type="file"] {
   color: #5d6468;
   font-weight: 600;
 }
-.folders-tools > .b {
-  align-self: stretch;
-}
-.folders-move {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 6px;
-  font-weight: 600;
-}
-.folders-move .b {
-  align-self: stretch;
-}
 /* the folder above its Move button, so long texts such as the progress fit */
 .chosen label .row {
   flex-direction: column;
@@ -738,8 +725,56 @@ input[type="file"] {
   background: var(--ink);
   color: #fff;
 }
-.admin .photos {
+/* the buttons above the photos stay in view while scrolling */
+.photos-col {
   flex: 3 1 360px;
+  min-width: 0;
+}
+.photos-top {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -26px 0 16px;
+  padding: 18px 0 12px;
+  background: #fff;
+  border-bottom: 1px solid #dfe3e5;
+}
+.photos-top > .row {
+  gap: 8px;
+}
+.photos-top > .row > .b {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.photos-top form {
+  align-items: center;
+}
+.photos-top .folders-in {
+  flex-basis: 100%;
+}
+.folders-x {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  cursor: pointer;
+}
+.folders-x:hover,
+.folders-x:focus-visible {
+  background: #fff;
+  color: var(--red);
+  outline: 2px solid var(--red);
+}
+.admin .photos {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 14px;
@@ -846,12 +881,6 @@ input[type="file"] {
 .chosen-hint {
   color: #5d6468;
 }
-.folders-tools {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 .chosen-close {
   display: none;
 }
@@ -900,6 +929,9 @@ input[type="file"] {
     padding: 4px 10px;
     text-align: center;
     line-height: 1.15;
+  }
+  .photos-top {
+    margin-top: 0;
   }
   /* room for the panel below the last photos */
   .admin .photos {
@@ -1361,9 +1393,9 @@ code {
 
 /* Galleries: a light blue bar with the galleries, rows split by thin lines */
 .gal-new {
-  margin: 4px 0 14px;
-  border-top: 0;
-  padding-top: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 14px 0 14px;
 }
 .gal-item {
   display: block;

@@ -13,14 +13,13 @@ export default function Photos() {
     [max, setMax] = useState(120);
   const [naming, setNaming] = useState(false),
     [name, setName] = useState(""),
-    [ask, setAsk] = useState<"" | "folder" | "photo" | "many">(""),
+    [ask, setAsk] = useState<"" | "photo" | "many">(""),
     [busy, setBusy] = useState(""),
     // photos chosen to move together; null when choosing one at a time
     [many, setMany] = useState<Set<string> | null>(null),
     [over, setOver] = useState(""),
-    // the folder being dragged onto another, and the folder being moved with the list below the folders
-    [dragging, setDragging] = useState(""),
-    [moving, setMoving] = useState(false);
+    // the folder being dragged onto another
+    [dragging, setDragging] = useState("");
   // what else is in the folder: files that are no photo are shown, and can only be moved
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]),
     // the folder those files belong to, once they are read
@@ -55,13 +54,19 @@ export default function Photos() {
     setTitle(photo?.title ?? "");
     setAsk("");
   }, [photo?.id]);
+  const removeFolder = () =>
+    here &&
+    void attempt(async () => {
+      await api.deleteFolder(here.id);
+      await refresh();
+      open("*");
+    }, t("Folder deleted."));
   const open = (id: string) => {
     setDir(id);
     setSel("");
     setAsk("");
     setMax(120);
     setMany(null);
-    setMoving(false);
   };
 
   /** where a folder may go: into any other folder, but not to the top, into itself, or where it already is */
@@ -102,15 +107,14 @@ export default function Photos() {
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     }));
     if (under(dir)) setDir(nid + dir.slice(id.length));
-    setMoving(false);
     say(t("Folder moved."));
     later(() => api.moveFolder(id, to));
   };
   const move = (ids: string[], folder: string) => {
-    const chosen = new Set(ids),
-      withFiles = ids.some((id) => !known.has(id));
+    const chosen = new Set(ids);
     adjust((l) => ({ ...l, photos: l.photos.map((p) => (chosen.has(p.id) ? { ...p, folder } : p)) }));
-    if (withFiles && folder !== dir) setFiles((all) => all.filter((f) => !chosen.has(f.id)));
+    // the list of files holds the photos too: without them the folder can show as empty at once
+    if (folder !== dir) setFiles((all) => all.filter((f) => !chosen.has(f.id)));
     say(t(ids.length === 1 ? "1 photo moved." : "{n} photos moved.", { n: ids.length }));
     setMany(null);
     setSel("");
@@ -118,7 +122,7 @@ export default function Photos() {
       const part = ids.slice(i, i + 25);
       later(async () => {
         await api.movePhotos(part, folder);
-        if (withFiles) setFilesRead((n) => n + 1);
+        setFilesRead((n) => n + 1);
       });
     }
   };
@@ -264,9 +268,81 @@ export default function Photos() {
                   <path d="M1 3a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill={f.id === dir ? "#ffd200" : "#7a9fb0"} />
                 </svg>
                 <span>{f.path.split("/").pop()}</span>
-                <span>{f.id === "*" ? photos.length : photos.filter((p) => p.folder === f.id).length}</span>
+                {isAdmin && f.id === dir && empty ? (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="folders-x"
+                    aria-label={t("Delete the empty folder “{name}”", { name: f.path.split("/").pop()! })}
+                    title={t("Delete the empty folder “{name}”", { name: f.path.split("/").pop()! })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeFolder();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      removeFolder();
+                    }}
+                  >
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+                      <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                ) : (
+                  <span>{f.id === "*" ? photos.length : photos.filter((p) => p.folder === f.id).length}</span>
+                )}
               </button>
             ))}
+            {!isAdmin && (
+              <p className="folders-in">{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>
+            )}
+          </section>
+        </div>
+        <div className="photos-col">
+          <div className="photos-top">
+            <div className="row">
+              <button
+                className="b line"
+                aria-pressed={!!many}
+                onClick={() => {
+                  setMany(many ? null : new Set(sel ? [sel] : []));
+                  setSel("");
+                  setAsk("");
+                }}
+              >
+                {t("Select several")}
+              </button>
+              {isAdmin && (
+                <label className="b red" aria-disabled={!!busy}>
+                  {busy || t("Upload to Dropbox")}
+                  <input
+                    type="file"
+                    accept="image/*,.heic"
+                    multiple
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      const f = [...e.target.files!];
+                      e.target.value = "";
+                      void upload(f);
+                    }}
+                  />
+                </label>
+              )}
+              <button
+                className="b line"
+                aria-pressed={naming}
+                disabled={!here}
+                title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
+                onClick={() => {
+                  setNaming(!naming);
+                  setName("");
+                }}
+              >
+                {t("New folder")}
+              </button>
+            </div>
             {naming && (
               <form
                 className="row"
@@ -285,137 +361,63 @@ export default function Photos() {
                 <button className="b blue">{t("Make")}</button>
               </form>
             )}
-            <div className="folders-tools">
+          </div>
+          <section aria-label={t("Photos")} className={"photos" + (many ? " many" : "")} onPointerDown={sweepDown}>
+            {box && <div className="sweep-box" style={box} />}
+            {!list.length && !others.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
+            {list.slice(0, max).map((p) => (
               <button
-                className="b line"
-                aria-pressed={naming}
-                disabled={!here}
-                title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
-                onClick={() => {
-                  setNaming(!naming);
-                  setName("");
-                }}
-              >
-                {t("New folder")}
-              </button>
-              {here && !top(here.id) && (
-                <button className="b line" aria-pressed={moving} onClick={() => setMoving(!moving)}>
-                  {t("Move this folder")}
-                </button>
-              )}
-              {here && moving && (
-                <FolderTo key={here.id} options={folders.filter((f) => canTake(f.id, here.id))} onMove={(to) => void moveFolder(here.id, to)} />
-              )}
-              {!here && <small className="folders-in">{t("Choose a folder first: the new folder goes inside it.")}</small>}
-              {isAdmin && here && empty && ask !== "folder" && (
-                <button className="danger" onClick={() => setAsk("folder")}>
-                  {t("Delete this folder")}
-                </button>
-              )}
-              {isAdmin && here && !empty && filesOf === dir && <small className="folders-in">{t("Only an empty folder can be deleted.")}</small>}
-            </div>
-            {here && empty && ask === "folder" && (
-              <Sure
-                question={t("Delete the empty folder “{name}” from Dropbox?", { name: here.path.slice(1) })}
-                yes={t("Delete")}
-                no={t("Keep")}
-                onNo={() => setAsk("")}
-                onYes={() =>
-                  void attempt(async () => {
-                    await api.deleteFolder(here.id);
-                    await refresh();
-                    open("*");
-                  })
-                }
-              />
-            )}
-            {!isAdmin && (
-              <p className="folders-in">{t("Paint on a photo, put it in a gallery, or move it to another folder. Only admins can upload and delete.")}</p>
-            )}
-          </section>
-        </div>
-        <section aria-label={t("Photos")} className={"photos" + (many ? " many" : "")} onPointerDown={sweepDown}>
-          {box && <div className="sweep-box" style={box} />}
-          {!list.length && !others.length && <p>{state === "loading" ? t("One moment…") : t("There are no photos here yet.")}</p>}
-          {list.slice(0, max).map((p) => (
-            <button
-              key={p.id}
-              aria-pressed={many ? many.has(p.id) : p.id === sel}
-              data-id={p.id}
-              onClick={(e) => pick(p.id, e.shiftKey)}
-              draggable={!many || many.has(p.id)}
-              onDragStart={(e) => {
-                e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(p.id)));
-                e.dataTransfer.effectAllowed = "move";
-              }}
-            >
-              <img loading="lazy" alt="" draggable={false} src={photoSrc(p, "s")} />
-              <span>{p.title}</span>
-            </button>
-          ))}
-          {list.length <= max &&
-            others.map((f) => (
-              <button
-                key={f.id}
-                className="photos-file"
-                title={t("{name} (not a photo)", { name: f.name })}
-                aria-pressed={many ? many.has(f.id) : f.id === sel}
-                data-id={f.id}
-                onClick={(e) => pick(f.id, e.shiftKey)}
-                draggable={!many || many.has(f.id)}
+                key={p.id}
+                aria-pressed={many ? many.has(p.id) : p.id === sel}
+                data-id={p.id}
+                onClick={(e) => pick(p.id, e.shiftKey)}
+                draggable={!many || many.has(p.id)}
                 onDragStart={(e) => {
-                  e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(f.id)));
+                  e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(p.id)));
                   e.dataTransfer.effectAllowed = "move";
                 }}
               >
-                <b aria-hidden="true">{/\.(\w{1,5})$/.exec(f.name)?.[1] ?? "?"}</b>
-                <span>{f.name}</span>
+                <img loading="lazy" alt="" draggable={false} src={photoSrc(p, "s")} />
+                <span>{p.title}</span>
               </button>
             ))}
-          {list.length > max && (
-            <button className="b line" onClick={() => setMax(max + 240)}>
-              {t("Show more")}
-            </button>
-          )}
-        </section>
+            {list.length <= max &&
+              others.map((f) => (
+                <button
+                  key={f.id}
+                  className="photos-file"
+                  title={t("{name} (not a photo)", { name: f.name })}
+                  aria-pressed={many ? many.has(f.id) : f.id === sel}
+                  data-id={f.id}
+                  onClick={(e) => pick(f.id, e.shiftKey)}
+                  draggable={!many || many.has(f.id)}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/x-photos", JSON.stringify(dragged(f.id)));
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                >
+                  <b aria-hidden="true">{/\.(\w{1,5})$/.exec(f.name)?.[1] ?? "?"}</b>
+                  <span>{f.name}</span>
+                </button>
+              ))}
+            {list.length > max && (
+              <button className="b line" onClick={() => setMax(max + 240)}>
+                {t("Show more")}
+              </button>
+            )}
+          </section>
+        </div>
         <section
           aria-label={t(many ? "Chosen photos" : photo || other ? "Selected photo" : "Photo tools")}
           className={"chosen" + (many || photo || other ? "" : " empty")}
         >
-          <div className="chosen-tools">
-            <button
-              className="b line"
-              aria-pressed={!!many}
-              onClick={() => {
-                setMany(many ? null : new Set(sel ? [sel] : []));
-                setSel("");
-                setAsk("");
-              }}
-            >
-              {t(many ? "Stop choosing" : "Choose several")}
-            </button>
-            {isAdmin && (
-              <label className="b red" aria-disabled={!!busy}>
-                {busy || t("Upload to Dropbox")}
-                <input
-                  type="file"
-                  accept="image/*,.heic"
-                  multiple
-                  disabled={!!busy}
-                  onChange={(e) => {
-                    const f = [...e.target.files!];
-                    e.target.value = "";
-                    void upload(f);
-                  }}
-                />
-              </label>
-            )}
-            {(photo || other) && !many && (
+          {(photo || other) && !many && (
+            <div className="chosen-tools">
               <button className="chosen-close" aria-label={t("Close")} onClick={() => setSel("")}>
                 ×
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {!many && !photo && !other && <p className="chosen-hint">{t("Tap a photo to see it here.")}</p>}
           {many && (
             <>
@@ -508,30 +510,6 @@ export default function Photos() {
         </section>
       </div>
     </>
-  );
-}
-
-/** A choice of folder and a button that moves the open folder into it */
-function FolderTo({ options, onMove }: { options: { id: string; path: string }[]; onMove: (to: string) => void }) {
-  const { t } = useAdmin(),
-    [to, setTo] = useState("-");
-  return (
-    <label className="folders-move">
-      {t("Move to")}
-      <select value={to} onChange={(e) => setTo(e.target.value)}>
-        <option value="-" disabled>
-          {t("Choose a folder")}
-        </option>
-        {options.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.path.slice(1)}
-          </option>
-        ))}
-      </select>
-      <button type="button" className="b blue" disabled={to === "-"} onClick={() => onMove(to)}>
-        {t("Move")}
-      </button>
-    </label>
   );
 }
 

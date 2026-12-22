@@ -142,7 +142,7 @@ export default function Galleries() {
       <div className="folders-bar">
         <section aria-label={t("Your galleries")} className="folders">
           <h1>{t("Galleries")}</h1>
-          <div className="folders-tools gal-new">
+          <div className="gal-new">
             <button className="b line" onClick={make}>
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
                 <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />

@@ -332,7 +332,10 @@ export default class Canvas extends Component<StudioProps, any> {
           this.tfBegin();
         }
         this.paint();
-        const blob = await new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", 0.92));
+        // as sharp as a JPEG goes without growing much; a painting full of fine noise that becomes too large for Dropbox's pictures is made a little smaller
+        const jpeg = (q) => new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", q));
+        let blob = await jpeg(0.96);
+        if (blob.size > 18e6) blob = await jpeg(0.9);
         if ((await this.props.onSave(blob, how)) === "queued") {
           this.say("No internet. The painting waits on this device and goes to Dropbox as soon as there is a connection.", 8000);
         } else {
@@ -586,8 +589,9 @@ export default class Canvas extends Component<StudioProps, any> {
     const l = this.cur();
     if (l.lock) return this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name });
     if (!l.eye) return this.say("“{name}” is hidden.", 2800, { name: l.name });
-    const q = this.xy(e);
-    this.live = { p: q, run: 0, b: this.state.brush, r: (this.state.size / 2) * this.unit, c: this.rgb(), pr: this.force(e) };
+    const q = this.xy(e),
+      pr = this.force(e);
+    this.live = { p: q, run: 0, b: this.state.brush, r: (this.state.size / 2) * this.unit, c: this.rgb(), pr, pts: [{ x: q[0], y: q[1], pr }] };
     this.seg(this.buf.getContext("2d"), this.live, q, [q[0] + 0.1, q[1]]);
     this.dirty(this.grow(q, q));
   }
@@ -668,15 +672,21 @@ export default class Canvas extends Component<StudioProps, any> {
       return;
     }
     if (!this.live) return;
+    // every point the pen gave since the last frame (an Apple Pencil gives 240 a second), not just the last one
     const ev = e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
     let bb: Box4 | null = null;
+    const pts = this.live.pts;
     (ev.length ? ev : [e]).forEach((q) => {
-      const p = this.xy(q);
-      this.live.pr = this.force(q);
-      if (Math.hypot(p[0] - this.live.p[0], p[1] - this.live.p[1]) < 1) return;
-      this.seg(this.buf.getContext("2d"), this.live, this.live.p, p);
-      bb = join(bb, this.grow(this.live.p, p));
-      this.live.p = p;
+      const p = this.xy(q),
+        last = pts[pts.length - 1];
+      if (Math.hypot(p[0] - last.x, p[1] - last.y) < 0.75) return;
+      // pressure a little smoothed, so a shaking hand gives no lumps
+      pts.push({ x: p[0], y: p[1], pr: last.pr * 0.35 + this.force(q) * 0.65 });
+      const n = pts.length;
+      // a curve runs through the points; each piece is drawn once the point after it is known
+      const piece = n >= 3 && this.curve(pts[Math.max(0, n - 4)], pts[n - 3], pts[n - 2], pts[n - 1]);
+      if (piece) bb = join(bb, piece);
+      if (pts.length > 8) pts.splice(0, pts.length - 4);
     });
     if (bb) this.dirty(bb);
   }
@@ -686,6 +696,10 @@ export default class Canvas extends Component<StudioProps, any> {
     this.pan = null;
     if (this.ptr.size < 2) this.pin = null;
     if (!this.live) return;
+    // the last piece of the curve, up to where the pen left
+    const pts = this.live.pts,
+      n = pts.length;
+    if (n >= 2) this.curve(pts[Math.max(0, n - 3)], pts[n - 2], pts[n - 1], pts[n - 1]);
     const id = this.state.active,
       r = this.box(this.live.bb);
     this.live = null;
@@ -696,6 +710,49 @@ export default class Canvas extends Component<StudioProps, any> {
     }
     this.setState({ tick: this.state.tick + 1 });
     this.paint();
+  }
+  /**
+   * Draws the stroke from b to c along a curve through a, b, c and d (centripetal Catmull-Rom: no loops or overshoot where the pen
+   * slows down), in short steps with the pressure going over gradually. Returns where it reached.
+   */
+  curve(a, b, c, d) {
+    const L = Math.hypot(c.x - b.x, c.y - b.y);
+    if (!L) return null;
+    const k = (p, q) => Math.max(1e-4, Math.sqrt(Math.hypot(q.x - p.x, q.y - p.y)));
+    const t1 = k(a, b),
+      t2 = t1 + k(b, c),
+      t3 = t2 + k(c, d),
+      at = (t) => {
+        const m = (p, q, s0, s1) => {
+          const w = s1 - s0 ? (t - s0) / (s1 - s0) : 0;
+          return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w];
+        };
+        const A = [a.x, a.y],
+          B = [b.x, b.y],
+          C = [c.x, c.y],
+          D = [d.x, d.y];
+        const A1 = m(A, B, 0, t1),
+          A2 = m(B, C, t1, t2),
+          A3 = m(C, D, t2, t3),
+          B1 = m(A1, A2, 0, t2),
+          B2 = m(A2, A3, t1, t3);
+        return m(B1, B2, t1, t2);
+      };
+    // a step a few pixels long: round enough on a tight bend, and not too much work for a wide brush
+    const steps = Math.max(1, Math.ceil(L / Math.max(1.5, Math.min(6, this.live.r * 0.35)))),
+      g = this.buf.getContext("2d");
+    let from = this.live.p,
+      bb: Box4 | null = null;
+    for (let i = 1; i <= steps; i++) {
+      const u = i / steps,
+        p = at(t1 + (t2 - t1) * u);
+      this.live.pr = b.pr + (c.pr - b.pr) * u;
+      this.seg(g, this.live, from, p);
+      bb = join(bb, this.grow(from, p));
+      from = p;
+    }
+    this.live.p = from;
+    return bb;
   }
   /** where a stroke between a and b can reach: splatter and spray go well past the brush */
   grow(a, b) {

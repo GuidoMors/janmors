@@ -123,11 +123,15 @@ test("changes in Dropbox come along, and a moved photo keeps its title", async (
 });
 
 test("uploading, folders and deleting", async () => {
-  assert.equal((await admin.post("/api/folders", { name: "Été / 2026" })).status, 200);
-  assert.equal((await admin.post("/api/folders", { name: "été   2026" })).status, 409);
-  // users make folders, also inside another one, and move photos around
+  // only Dropbox itself makes folders at the top
+  assert.equal((await admin.post("/api/folders", { name: "Top" })).status, 400);
+  assert.equal((await admin.post("/api/folders", { name: "Top", parent: "" })).status, 400);
+  box.folder("/Été 2026");
+  await syncAll();
+  // users make folders inside another one, and move photos around
   const inner = await user.post("/api/folders", { name: "Binnen", parent: "/été 2026" });
   assert.equal(inner.data.id, "/été 2026/binnen");
+  assert.equal((await user.post("/api/folders", { name: "binnen", parent: "/été 2026" })).status, 409);
   assert.equal((await user.post("/api/folders", { name: "x", parent: "/nothing" })).status, 404);
   assert.equal((await guest.post("/api/folders", { name: "x" })).status, 401);
   const sea = await byTitle("wide sea"),
@@ -152,6 +156,27 @@ test("uploading, folders and deleting", async () => {
     assert.equal((await user.post("/api/photos/move", bad)).status, 400);
   assert.equal((await user.post("/api/photos/move", { ids: [sea.id], folder: "/nothing" })).status, 404);
   assert.equal((await guest.post("/api/photos/move", { ids: [sea.id], folder: "" })).status, 401);
+  // folders move into other folders, with what is in them; the top folders stay
+  box.put("/Été 2026/Binnen/inside.jpg");
+  await syncAll();
+  const inside = await byTitle("inside");
+  const fm = await user.post("/api/folders/move", { id: "/été 2026/binnen", to: "/paintings" });
+  assert.equal(fm.data.id, "/paintings/binnen", JSON.stringify(fm.data));
+  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
+  assert.ok((await admin.get("/api/photos")).data.folders.some((f) => f.path === "/Paintings/Binnen"));
+  assert.ok(!(await admin.get("/api/photos")).data.folders.some((f) => f.id === "/été 2026/binnen"));
+  await syncAll();
+  assert.equal((await byTitle("inside")).id, inside.id, "the same photo, so galleries keep it");
+  assert.equal((await byTitle("inside")).folder, "/paintings/binnen");
+  for (const [id, to] of [
+    ["/paintings", "/empty"],
+    ["/paintings/binnen", ""],
+    ["/paintings/binnen", "/paintings/binnen"],
+    ["", "/empty"],
+  ])
+    assert.equal((await user.post("/api/folders/move", { id, to })).status, 400, `${id} to ${to}`);
+  assert.equal((await user.post("/api/folders/move", { id: "/paintings/binnen", to: "/nothing" })).status, 404);
+  assert.equal((await guest.post("/api/folders/move", { id: "/paintings/binnen", to: "/empty" })).status, 401);
   const up = await admin.post(`/api/photos?folder=${encodeURIComponent("/été 2026")}&name=${encodeURIComponent("wide één.jpg")}`, tinyJpeg(480, 320));
   assert.equal(up.status, 200, JSON.stringify(up.data));
   assert.equal(up.data.photo.title, "wide één");

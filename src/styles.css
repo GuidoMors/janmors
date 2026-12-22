@@ -659,6 +659,19 @@ input[type="file"] {
 .folders-in {
   width: 100%;
 }
+.folders-tools > .b {
+  align-self: stretch;
+}
+.folders-move {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+.folders-move .b {
+  align-self: stretch;
+}
 /* the folder above its Move button, so long texts such as the progress fit */
 .chosen label .row {
   flex-direction: column;

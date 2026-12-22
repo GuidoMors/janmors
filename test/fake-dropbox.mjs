@@ -44,9 +44,14 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
     return true;
   };
   const move = (from, to) => {
-    const f = files.get(from.toLowerCase());
+    // a folder takes everything inside it along
+    const low = from.toLowerCase(),
+      all = [...files.values()].filter((f) => f.path_lower === low || f.path_lower.startsWith(low + "/"));
     remove(from);
-    add({ ...f, name: to.split("/").at(-1), path_display: to, path_lower: to.toLowerCase() });
+    for (const f of all) {
+      const p = to + f.path_display.slice(from.length);
+      add({ ...f, name: p.split("/").at(-1), path_display: p, path_lower: p.toLowerCase() });
+    }
   };
   const plain = ({ data, ...e }) => e,
     byRev = (path) => [...files.values()].find((f) => `rev:${f.rev}` === path);
@@ -95,10 +100,11 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       return files.has(p.toLowerCase()) ? problem("path/conflict/folder/..") : json({ metadata: plain(folder(p)) });
     }
     if (path === "files/move_v2") {
-      const { from_path, to_path } = body();
+      const { from_path, to_path, autorename } = body();
       if (!files.has(from_path.toLowerCase())) return problem("from_lookup/not_found/..");
       if (!files.has(to_path.toLowerCase().slice(0, to_path.lastIndexOf("/"))) && to_path.lastIndexOf("/") > 0) return problem("to/not_found/..");
       let p = to_path;
+      if (autorename === false && files.has(p.toLowerCase())) return problem("to/conflict/folder/..");
       for (let i = 1; files.has(p.toLowerCase()); i++) p = p.replace(/( \(\d+\))?(\.\w+)$/, ` (${i})$2`);
       move(from_path, p);
       return json({ metadata: plain(files.get(p.toLowerCase())) });

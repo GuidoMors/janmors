@@ -16,7 +16,10 @@ export default function Photos() {
     [busy, setBusy] = useState(""),
     // photos chosen to move together; null when choosing one at a time
     [many, setMany] = useState<Set<string> | null>(null),
-    [over, setOver] = useState("");
+    [over, setOver] = useState(""),
+    // the folder being dragged onto another, and the folder being moved with the list below the folders
+    [dragging, setDragging] = useState(""),
+    [moving, setMoving] = useState(false);
   // what else is in the folder: files that are no photo are shown, but do nothing
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -47,8 +50,19 @@ export default function Photos() {
     setAsk("");
     setMax(120);
     setMany(null);
+    setMoving(false);
   };
 
+  /** where a folder may go: into any other folder, but not to the top, into itself, or where it already is */
+  const canTake = (to: string, id: string) => !!id && to !== "*" && to !== id && !to.startsWith(id + "/") && id.slice(0, id.lastIndexOf("/")) !== to;
+  const top = (id: string) => id.lastIndexOf("/") === 0;
+  const moveFolder = (id: string, to: string) =>
+    attempt(async () => {
+      const r = await api.moveFolder(id, to);
+      await refresh();
+      open(r.id);
+      say(t("Folder moved."));
+    });
   const move = async (ids: string[], folder: string) => {
     let done = 0;
     const ok = await attempt(async () => {
@@ -141,8 +155,22 @@ export default function Photos() {
               aria-pressed={f.id === dir}
               onClick={() => open(f.id)}
               className={over === f.id ? "drop" : ""}
+              // folders inside a top folder can be dragged onto another folder
+              draggable={f.id !== "*" && !top(f.id)}
+              onDragStart={(e) => {
+                e.dataTransfer.setData("text/x-folder", f.id);
+                e.dataTransfer.effectAllowed = "move";
+                setDragging(f.id);
+              }}
+              onDragEnd={() => {
+                setDragging("");
+                setOver("");
+              }}
               onDragOver={(e) => {
-                if (f.id === "*" || !e.dataTransfer.types.includes("text/x-photos")) return;
+                const ok = e.dataTransfer.types.includes("text/x-folder")
+                  ? canTake(f.id, dragging)
+                  : f.id !== "*" && e.dataTransfer.types.includes("text/x-photos");
+                if (!ok) return;
                 e.preventDefault();
                 setOver(f.id);
               }}
@@ -150,6 +178,9 @@ export default function Photos() {
               onDrop={(e) => {
                 e.preventDefault();
                 setOver("");
+                const folder = e.dataTransfer.getData("text/x-folder");
+                setDragging("");
+                if (folder) return void (canTake(f.id, folder) && moveFolder(folder, f.id));
                 const ids = JSON.parse(e.dataTransfer.getData("text/x-photos") || "[]");
                 if (f.id !== "*" && ids.length) void move(ids, f.id);
               }}
@@ -168,7 +199,7 @@ export default function Photos() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void attempt(async () => {
-                  const f = await api.makeFolder(name, dir === "*" ? "" : dir);
+                  const f = await api.makeFolder(name, dir);
                   await refresh();
                   setNaming(false);
                   open(f.id);
@@ -184,6 +215,8 @@ export default function Photos() {
             <button
               className="b line"
               aria-pressed={naming}
+              disabled={!here}
+              title={here ? undefined : t("Choose a folder first: the new folder goes inside it.")}
               onClick={() => {
                 setNaming(!naming);
                 setName("");
@@ -191,6 +224,13 @@ export default function Photos() {
             >
               {t("New folder")}
             </button>
+            {here && !top(here.id) && (
+              <button className="b line" aria-pressed={moving} onClick={() => setMoving(!moving)}>
+                {t("Move this folder")}
+              </button>
+            )}
+            {here && moving && <FolderTo key={here.id} options={folders.filter((f) => canTake(f.id, here.id))} onMove={(to) => void moveFolder(here.id, to)} />}
+            {!here && <small className="folders-in">{t("Choose a folder first: the new folder goes inside it.")}</small>}
             {isAdmin && here && ask !== "folder" && (
               <button className="danger" onClick={() => setAsk("folder")}>
                 {t("Delete this folder")}
@@ -361,6 +401,30 @@ export default function Photos() {
         </section>
       </div>
     </>
+  );
+}
+
+/** A choice of folder and a button that moves the open folder into it */
+function FolderTo({ options, onMove }: { options: { id: string; path: string }[]; onMove: (to: string) => void }) {
+  const { t } = useAdmin(),
+    [to, setTo] = useState("-");
+  return (
+    <label className="folders-move">
+      {t("Move to")}
+      <select value={to} onChange={(e) => setTo(e.target.value)}>
+        <option value="-" disabled>
+          {t("Choose a folder")}
+        </option>
+        {options.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.path.slice(1)}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="b blue" disabled={to === "-"} onClick={() => onMove(to)}>
+        {t("Move")}
+      </button>
+    </label>
   );
 }
 

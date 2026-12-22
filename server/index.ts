@@ -261,6 +261,11 @@ app.post("/api/folders", async (c) => {
   const b = await body(c);
   return c.json(await photos.makeFolder(c.env, b.name, b.parent));
 });
+app.post("/api/folders/move", async (c) => {
+  someone(c);
+  const b = await body(c);
+  return c.json(await photos.moveFolder(c.env, b.id, b.to));
+});
 app.post("/api/photos/move", async (c) => {
   someone(c);
   const b = await body(c);

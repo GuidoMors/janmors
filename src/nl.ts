@@ -409,4 +409,11 @@ export const nl: Record<string, string> = {
   "That photo is no longer there.": "Die foto is er niet meer.",
   "That folder is no longer there.": "Die map is er niet meer.",
   "Pick a folder first.": "Kies eerst een map.",
+  "New folders go inside another folder.": "Nieuwe mappen komen in een andere map.",
+  "The folders at the top of Dropbox stay where they are.": "De bovenste mappen in Dropbox blijven waar ze zijn.",
+  "Folders can only go inside another folder.": "Mappen kunnen alleen in een andere map.",
+  "A folder cannot go inside itself.": "Een map kan niet in zichzelf.",
+  "Choose a folder first: the new folder goes inside it.": "Kies eerst een map: de nieuwe map komt daarin.",
+  "Move this folder": "Deze map verplaatsen",
+  "Folder moved.": "Map verplaatst.",
 };

@@ -181,10 +181,11 @@ export const safeName = (name: unknown) => {
   if (!n) throw new Problem(400, "Give it a name first.");
   return n;
 };
-/** Makes a folder at the top, or inside `parent` (a folder id). */
+/** Makes a folder inside `parent` (a folder id). Only Dropbox itself makes folders at the top. */
 export async function makeFolder(env: Env, name: unknown, parent: unknown) {
+  if (typeof parent !== "string" || !parent) throw new Problem(400, "New folders go inside another folder.");
   const { metadata: m } = await dropbox.call<{ metadata: { path_lower: string; path_display: string } }>(env, "files/create_folder_v2", {
-    path: (await folderPath(env, typeof parent === "string" ? parent : "")) + "/" + safeName(name),
+    path: (await folderPath(env, parent)) + "/" + safeName(name),
     autorename: false,
   });
   await env.DB.prepare("INSERT OR REPLACE INTO folders VALUES (?1, ?2)").bind(m.path_lower, m.path_display).run();
@@ -222,6 +223,32 @@ export async function move(env: Env, ids: unknown, folder: unknown) {
         .run();
   }
   return { moved: moved.length };
+}
+/** Moves a folder, with everything in it, into another folder. The folders at the top stay where they are, and nothing goes to the top. */
+export async function moveFolder(env: Env, id: unknown, to: unknown) {
+  if (typeof id !== "string" || typeof to !== "string") throw new Problem(400, "That request was not complete.");
+  if (!id || id.lastIndexOf("/") === 0) throw new Problem(400, "The folders at the top of Dropbox stay where they are.");
+  if (!to) throw new Problem(400, "Folders can only go inside another folder.");
+  if (to === id || to.startsWith(id + "/")) throw new Problem(400, "A folder cannot go inside itself.");
+  const from = await folderPath(env, id),
+    dir = await folderPath(env, to);
+  if (id.slice(0, id.lastIndexOf("/")) === to) return { id };
+  const { metadata: m } = await dropbox.call<{ metadata: { path_lower: string; path_display: string } }>(env, "files/move_v2", {
+    from_path: from,
+    to_path: `${dir}/${from.slice(from.lastIndexOf("/") + 1)}`,
+    autorename: false,
+  });
+  // the same rows under a new path; the range keeps D1 from reading the whole table
+  const inside = "path_lower >= ?1 || '/' AND path_lower < ?1 || '0'";
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE photos SET path = ?3 || substr(path, length(?1) + 1), path_lower = ?2 || substr(path_lower, length(?1) + 1), folder = ?2 || substr(folder, length(?1) + 1) WHERE ${inside}`,
+    ).bind(id, m.path_lower, m.path_display),
+    env.DB.prepare(
+      `UPDATE folders SET path = ?3 || substr(path, length(?1) + 1), path_lower = ?2 || substr(path_lower, length(?1) + 1) WHERE path_lower = ?1 OR (${inside})`,
+    ).bind(id, m.path_lower, m.path_display),
+  ]);
+  return { id: m.path_lower };
 }
 export async function removeFolder(env: Env, id: string) {
   if (!id) throw new Problem(400, "Pick a folder first.");

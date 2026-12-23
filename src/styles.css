@@ -1462,9 +1462,12 @@ code {
 .gal-pencil:hover {
   background: var(--yellow);
 }
-.gal-naming {
+/* form.gal-naming beats the column layout of .admin form:not(.row), which pushed the field to the right */
+.admin form.gal-naming {
   flex: 1;
   display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;

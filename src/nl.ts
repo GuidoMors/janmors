@@ -104,6 +104,7 @@ export const nl: Record<string, string> = {
   "Folder deleted.": "Map verwijderd.",
   "The database cannot be reached right now. The walk through the loods still works. Try again later.":
     "De database is nu niet bereikbaar. De wandeling door de loods werkt nog wel. Probeer het later opnieuw.",
+  "The database is used up for today. Continue tomorrow.": "De database is opgebruikt. Ga morgen weer verder.",
   "Rename folder": "Naam wijzigen",
   "Folder renamed.": "Naam van de map gewijzigd.",
   "New name": "Nieuwe naam",

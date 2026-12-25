@@ -18,9 +18,14 @@ const COOKIE = "loods",
 // the database refuses (Cloudflare's free daily limit used up, or it is away): say so, rather than "something went wrong"
 const DOWN = "The database cannot be reached right now. The walk through the loods still works. Try again later.";
 const isDown = (e: unknown) => /D1|SQLITE|database/i.test(String((e as Error)?.message ?? e));
+/** Cloudflare's free limit for today is used up, for reading or for writing: the pages behind the door show a red box (UsedUp.tsx) */
+const tellUsedUp = (c: C, e: unknown) => {
+  if (/daily row (read|write) limit/i.test(String((e as Error)?.message ?? e))) c.header("X-Database", "used-up");
+};
 app.onError((e, c) => {
   if (e instanceof Problem) return c.json({ error: e.message }, e.status);
   console.error(e);
+  tellUsedUp(c, e);
   if (isDown(e)) return c.json({ error: DOWN }, 503);
   return c.json({ error: "Something went wrong. Try again." }, 500);
 });
@@ -35,6 +40,7 @@ app.use("/api/*", async (c, next) => {
     c.set("down", false);
   } catch (e) {
     console.error(e);
+    tellUsedUp(c, e);
     c.set("user", null);
     c.set("down", true);
   }

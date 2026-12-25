@@ -625,6 +625,34 @@ input[type="file"] {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+.used-up {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 70;
+  max-width: min(340px, calc(100vw - 32px));
+}
+.used-up div {
+  display: flex;
+  align-items: flex-start;
+  border-radius: 8px;
+  background: var(--red);
+  color: #fff;
+  font-weight: 600;
+}
+.used-up p {
+  margin: 0;
+  padding: 12px 0 12px 18px;
+}
+.used-up button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 22px;
+}
 
 /* the folders: a light blue bar from the top of the page to the bottom, right of the menu; its contents stay in view */
 .photos-page {

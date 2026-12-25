@@ -530,10 +530,26 @@ test("without the database, visitors get the last good version and admins hear w
     const r = await admin.get("/api/galleries");
     assert.equal(r.status, 503);
     assert.match(r.data.error, /database cannot be reached/);
+    assert.equal(r.headers.get("x-database"), null, "away is not the same as used up");
   } finally {
     site.sql("ALTER TABLE galleries_away RENAME TO galleries; ALTER TABLE painted_away RENAME TO painted");
   }
   assert.equal((await guest.get("/api/show/last-good")).status, 200);
+});
+
+test("admins hear that the database is used up for today", async () => {
+  // Cloudflare's own words, here from a trigger
+  site.sql(
+    "CREATE TRIGGER used_up BEFORE DELETE ON galleries BEGIN SELECT RAISE(ABORT, 'Your account has exceeded D1''s free tier daily row write limit.'); END",
+  );
+  try {
+    const r = await admin.del("/api/galleries/last-good");
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get("x-database"), "used-up");
+    assert.equal((await admin.get("/api/galleries")).headers.get("x-database"), null);
+  } finally {
+    site.sql("DROP TRIGGER used_up");
+  }
 });
 
 test("pages", async () => {

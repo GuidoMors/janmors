@@ -52,6 +52,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     throw new ApiError(0, "No connection. Check the internet and try again.");
   }
+  if (r.headers.get("X-Database") === "used-up") dispatchEvent(new Event("database-used-up"));
   const data = (await r.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!r.ok || !data) throw new ApiError(r.status, data?.error ?? "Something went wrong. Try again.");
   return data;

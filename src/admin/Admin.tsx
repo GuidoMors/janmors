@@ -27,6 +27,7 @@ import Paint from "./Paint";
 import Photos from "./Photos";
 import Rooms from "./Rooms";
 import Settings from "./Settings";
+import { UsedUp } from "./UsedUp";
 
 const Canvas = lazy(() => import("../studio/Canvas"));
 export { Canvas };
@@ -90,9 +91,12 @@ export default function Admin() {
   useEffect(() => {
     document.documentElement.lang = me?.lang ?? lang;
   }, [me, lang]);
-  if (me === undefined) return null;
-  if (!me) return <Login t={translator(lang)} onUser={setMe} />;
-  return <Inside me={me} setMe={setMe} />;
+  return (
+    <>
+      {me === undefined ? null : me ? <Inside me={me} setMe={setMe} /> : <Login t={translator(lang)} onUser={setMe} />}
+      <UsedUp t={translator(me?.lang ?? lang)} />
+    </>
+  );
 }
 
 function Login({ t, onUser }: { t: T; onUser: (u: User) => void }) {

@@ -4,14 +4,22 @@
 const WAIT = [2, 5, 10, 20, 30, 60, 300]; // seconds; the last one repeats
 const tries = new WeakMap<HTMLImageElement, number>();
 const waiting = new Map<HTMLImageElement, number>();
-const base = (src: string) => src.replace(/[?#].*$/, "");
+/** the address without the mark of an earlier try; the signature (k) stays, because the server refuses a picture without it */
+function base(src: string) {
+  const u = new URL(src, location.href);
+  u.searchParams.delete("try");
+  return u;
+}
 const ours = (m: EventTarget | null): m is HTMLImageElement => m instanceof HTMLImageElement && new URL(m.src, location.href).pathname.startsWith("/img/");
 
 function again(m: HTMLImageElement) {
   clearTimeout(waiting.get(m));
   waiting.delete(m);
   // a new address, so no browser keeps answering with the old failure
-  if (m.isConnected) m.src = `${base(m.src)}?try=${Date.now()}`;
+  if (!m.isConnected) return;
+  const u = base(m.src);
+  u.searchParams.set("try", String(Date.now()));
+  m.src = u.pathname + u.search;
 }
 function failed(m: HTMLImageElement) {
   if (waiting.has(m)) return;
@@ -19,7 +27,8 @@ function failed(m: HTMLImageElement) {
   tries.set(m, n + 1);
   waiting.set(
     m,
-    window.setTimeout(() => again(m), WAIT[Math.min(n, WAIT.length - 1)] * 1000),
+    // not all at the same moment: many pictures can fail together
+    window.setTimeout(() => again(m), WAIT[Math.min(n, WAIT.length - 1)] * 1000 * (1 + Math.random() / 2)),
   );
 }
 const all = () => [...waiting.keys()].forEach(again);
@@ -32,9 +41,9 @@ export function retryPictures() {
       const m = e.target;
       if (!ours(m) || !tries.has(m)) return;
       tries.delete(m);
-      window.dispatchEvent(
-        new CustomEvent("picture-back", { detail: { from: base(new URL(m.src).pathname), to: new URL(m.src).pathname + new URL(m.src).search } }),
-      );
+      const from = base(m.src),
+        to = new URL(m.src, location.href);
+      window.dispatchEvent(new CustomEvent("picture-back", { detail: { from: from.pathname + from.search, to: to.pathname + to.search } }));
     },
     true,
   );

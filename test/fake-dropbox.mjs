@@ -129,6 +129,10 @@ export async function fakeDropbox({ port = 0, picture = async (f) => tinyJpeg(f.
       return json(plain(put(p, raw)));
     }
     if (path === "files/get_thumbnail_v2") {
+      if (state.busy > 0) {
+        state.busy--;
+        return json({ error_summary: "too_many_requests/.." }, 429);
+      }
       const arg = JSON.parse(req.headers["dropbox-api-arg"]),
         f = byRev(arg.resource.path),
         data = f && (await picture(f, arg.size));

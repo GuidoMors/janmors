@@ -124,6 +124,10 @@ test("pictures of photos are served only with their signature", async () => {
   assert.equal((await guest.get(src.replace(/k=\w/, "k=x"))).status, 404);
   assert.equal((await guest.get(src.replace("/s.jpg", "/huge.jpg"))).status, 404);
   assert.equal((await guest.get(await signed(await byTitle("broken")))).status, 404, "Dropbox cannot make a picture of it");
+  // Dropbox is busy for a moment: the server waits and asks again
+  box.state.busy = 1;
+  assert.equal((await guest.get(await signed(sea, "m"))).status, 200);
+  assert.equal(box.state.busy, 0);
   assert.equal((await guest.get("/api/me")).data.key, undefined, "only who is logged in gets the key");
   // the photo itself, for painting at full size: only for who is logged in, and only kinds a browser can show
   const o = `/api/photos/${encodeURIComponent(sea.id)}/original?rev=${sea.rev}`;

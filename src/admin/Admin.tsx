@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { bgOf, ownBg, photoSrc, type Photo } from "../../shared/show";
+import { Thumb } from "./Thumb";
 import { api, ApiError, type Folder, type User } from "../api";
 import { translator, type T } from "../i18n";
 import { useLang } from "../loodsloper/Loodsloper";
@@ -355,7 +356,7 @@ export function PhotoPicker({ label, onPick }: { label: (title: string) => strin
       <div className="picker-grid">
         {list.slice(0, max).map((p) => (
           <button key={p.id} aria-label={label(p.title)} title={p.title} onClick={() => onPick(p)}>
-            <img loading="lazy" alt="" src={photoSrc(p, "s")} />
+            <Thumb src={photoSrc(p, "s")} />
           </button>
         ))}
       </div>

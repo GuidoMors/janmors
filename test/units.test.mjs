@@ -301,3 +301,35 @@ test("dragging near the edge of the folders scrolls them", async () => {
   run(2);
   assert.ok(page > 0);
 });
+
+test("a picture that fails is tried again with its signature, and the galleries hear when it is back", async () => {
+  const { retryPictures } = await load("src/retry.ts");
+  const on = {},
+    waits = [],
+    heard = [];
+  globalThis.HTMLImageElement = class {
+    isConnected = true;
+    #src = "";
+    get src() {
+      return new URL(this.#src, location.href).href;
+    }
+    set src(v) {
+      this.#src = v;
+    }
+  };
+  globalThis.location = { href: "https://site.example/beheer" };
+  globalThis.document = { addEventListener: (k, f) => (on[k] = f) };
+  globalThis.window = { addEventListener() {}, setTimeout: (f) => waits.push(f), dispatchEvent: (e) => heard.push(e.detail) };
+  retryPictures();
+  const m = new HTMLImageElement();
+  m.src = "/img/a/r1/s.jpg?k=abc";
+  for (let i = 0; i < 2; i++) {
+    on.error({ target: m });
+    waits.shift()();
+    assert.match(m.src, /^https:\/\/site\.example\/img\/a\/r1\/s\.jpg\?k=abc&try=\d+$/);
+  }
+  on.load({ target: m });
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0].from, "/img/a/r1/s.jpg?k=abc", "the address the gallery knows");
+  assert.match(heard[0].to, /^\/img\/a\/r1\/s\.jpg\?k=abc&try=\d+$/);
+});

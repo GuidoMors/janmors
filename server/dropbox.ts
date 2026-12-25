@@ -111,13 +111,17 @@ export async function upload(env: Env, path: string, data: ReadableStream | Arra
 /** A photo as it is now (by its id), scaled by Dropbox. */
 export async function picture(env: Env, id: string, size: string) {
   const arg = { resource: { ".tag": "path", path: `id:${id}` }, format: "jpeg", size, mode: "bestfit" };
-  return checked(
-    await fetch(`${host(env, "content")}/2/files/get_thumbnail_v2`, {
+  for (let n = 1; ; n++) {
+    const r = await fetch(`${host(env, "content")}/2/files/get_thumbnail_v2`, {
       method: "POST",
       headers: { Authorization: `Bearer ${await access(env)}`, "Dropbox-API-Arg": headerJson(arg) },
-    }),
-    "thumbnail",
-  );
+    });
+    // many pictures at once can be too much for Dropbox: wait as long as it asks, unless that is too long for a visitor
+    const wait = Number(r.headers.get("Retry-After")) || n;
+    if ((r.status !== 429 && r.status !== 503) || n === 3 || wait > 5) return checked(r, "thumbnail");
+    await r.body?.cancel();
+    await new Promise((done) => setTimeout(done, wait * 1000));
+  }
 }
 /** the file itself, for painting on it at full size; with its name and size from Dropbox */
 export async function original(env: Env, id: string) {

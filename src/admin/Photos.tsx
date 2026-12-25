@@ -1,6 +1,7 @@
 // The photos in Dropbox: folders, moving, uploading, titles.
 import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
 import { photoSrc } from "../../shared/show";
+import { Thumb } from "./Thumb";
 import { api } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
 import { forUpload } from "./picture";
@@ -428,7 +429,7 @@ export default function Photos() {
                   e.dataTransfer.effectAllowed = "move";
                 }}
               >
-                <img loading="lazy" alt="" draggable={false} src={photoSrc(p, "s")} />
+                <Thumb draggable={false} src={photoSrc(p, "s")} />
                 <span>{p.title}</span>
               </button>
             ))}

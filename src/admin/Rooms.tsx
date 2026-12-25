@@ -5,10 +5,24 @@ import type { Gallery } from "../../shared/show";
 import { api, type Opening, type Painted } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
 import BoxDrawer, { type Marked } from "./BoxDrawer";
-import { KINDS, mapFrom, PLACES, placeName, type Kind, type LoodsMap, type Rect } from "./loodsMap";
+import { diagonal, KINDS, mapFrom, PLACES, placeName, type Kind, type LoodsMap, type Rect } from "./loodsMap";
 
 type Pick = { node: string } | { room: number } | null;
-const KIND_NAMES: Record<Kind, string> = { room: "Room", stairs: "Stairs", void: "Open space", out: "Outside", label: "Only text" };
+const KIND_NAMES: Record<Kind, string> = {
+  room: "Room",
+  stairs: "Vertical stairs",
+  "stairs-h": "Horizontal stairs",
+  "stairs-d": "Diagonal stairs",
+  void: "Open space",
+  out: "Outside",
+  label: "Only text",
+};
+/** how big a new one is, as a part of the floor's width and of its height */
+const newSize = (kind: Kind, vw: number, vh: number) => {
+  const wide = vw * 0.04,
+    long = vh * 0.2;
+  return kind === "stairs" ? [wide, long] : kind === "stairs-h" ? [long, wide] : kind === "stairs-d" ? [long, long] : [vw * 0.2, vh * 0.25];
+};
 const SIDES = ["main", "reverse"] as const;
 
 export default function Rooms() {
@@ -83,8 +97,7 @@ export default function Rooms() {
     change((m) => ({ ...m, floors: m.floors.map((x) => (x.id === F.id ? { ...x, rooms: x.rooms.map((y, j) => (j === i ? { ...y, ...r } : y)) } : x)) }));
   const addRoom = (kind: Kind) => {
     const [vx, vy, vw, vh] = F.vb,
-      w = Math.round(vw * (kind === "stairs" ? 0.04 : 0.2)),
-      h = Math.round(vh * (kind === "stairs" ? 0.2 : 0.25));
+      [w, h] = newSize(kind, vw, vh).map(Math.round);
     const r: Rect = { r: [Math.round(vx + (vw - w) / 2), Math.round(vy + (vh - h) / 2), w, h], label: kind === "room" ? t("New room") : "", kind };
     change((m) => ({ ...m, floors: m.floors.map((x) => (x.id === F.id ? { ...x, rooms: [...x.rooms, r] } : x)) }));
     setPicked({ room: F.rooms.length });
@@ -219,7 +232,13 @@ export default function Rooms() {
                 {t("Add a room")}
               </button>
               <button className="b line" onClick={() => addRoom("stairs")}>
-                {t("Add stairs")}
+                {t("Add vertical stairs")}
+              </button>
+              <button className="b line" onClick={() => addRoom("stairs-h")}>
+                {t("Add horizontal stairs")}
+              </button>
+              <button className="b line" onClick={() => addRoom("stairs-d")}>
+                {t("Add diagonal stairs")}
               </button>
               <button className="b line" onClick={() => addRoom("label")}>
                 {t("Add text")}
@@ -281,6 +300,12 @@ export default function Rooms() {
                     ))}
                   </select>
                 </label>
+                {pickedRoom.kind === "stairs-d" && (
+                  <label className="loods-check">
+                    <input type="checkbox" checked={!!pickedRoom.flip} onChange={(e) => setRoom(picked.room, { flip: e.target.checked || undefined })} />
+                    {t("Mirror the stairs")}
+                  </label>
+                )}
                 <label className="loods-check">
                   <input type="checkbox" checked={pickedRoom.at === "br"} onChange={(e) => setRoom(picked.room, { at: e.target.checked ? "br" : undefined })} />
                   {t("Text at the bottom right")}
@@ -453,6 +478,17 @@ interface MapProps {
   onRoom: (i: number, r: Partial<Rect>) => void;
 }
 
+function Diagonal({ r }: { r: Rect }) {
+  const [, , w, h] = r.r,
+    d = diagonal(w, h, r.flip);
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+      <path className="outline" d={d.outline} />
+      <path d={d.steps} />
+    </svg>
+  );
+}
+
 /** One floor of the map. While changing the map, places and rooms can be dragged, and rooms resized by their corner. */
 function MapView({ map, names, floor, editing, tool, sel, pickedRoom, name, painted, count, onTap, onPickRoom, onMove, onRoom }: MapProps) {
   const F = map.floors.find((f) => f.id === floor)!,
@@ -515,6 +551,7 @@ function MapView({ map, names, floor, editing, tool, sel, pickedRoom, name, pain
             style={{ ...pct(r.r[0], r.r[1]), width: `${(r.r[2] / vw) * 100}%`, height: `${(r.r[3] / vh) * 100}%` }}
             onPointerDown={(e) => begin(e, "room", "", i, r.r)}
           >
+            {r.kind === "stairs-d" && <Diagonal r={r} />}
             {r.label && <span className={r.at === "br" ? "br" : ""}>{r.label}</span>}
             {editing && tool === "move" && <i className="lmap-grip" onPointerDown={(e) => begin(e, "grip", "", i, r.r)} />}
           </div>

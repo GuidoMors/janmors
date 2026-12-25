@@ -4,7 +4,8 @@ import type { T } from "../i18n";
 import { VIEWS } from "../loodsloper/Loodsloper";
 import { roomName } from "./roomNames";
 
-export type Kind = "room" | "stairs" | "void" | "out" | "label";
+/** "stairs" are the vertical ones: maps saved before there were others say just that */
+export type Kind = "room" | "stairs" | "stairs-h" | "stairs-d" | "void" | "out" | "label";
 export interface Rect {
   /** x, y, width, height, in the units of the floor */
   r: number[];
@@ -12,6 +13,8 @@ export interface Rect {
   kind: Kind;
   /** where the label sits: top left, or bottom right */
   at?: "br";
+  /** diagonal stairs that go down to the left instead of to the right */
+  flip?: boolean;
 }
 export interface Floor {
   id: string;
@@ -32,7 +35,7 @@ export interface LoodsMap {
   names: Record<string, string>;
 }
 
-export const KINDS: Kind[] = ["room", "stairs", "void", "out", "label"];
+export const KINDS: Kind[] = ["room", "stairs", "stairs-h", "stairs-d", "void", "out", "label"];
 
 /** every place in the Loodsloper, without -main or -reverse */
 export const PLACES = [...new Set(Object.keys(VIEWS).map((k) => k.replace(/-(main|reverse)$/, "")))];
@@ -149,6 +152,24 @@ const FIRST: Omit<LoodsMap, "edges" | "names"> = {
     "kraai-left": { f: "a", x: 84, y: 1100 },
   },
 };
+
+/** Diagonal stairs in a box of w by h: the outline from corner to corner, and the lines of the steps across it */
+export function diagonal(w: number, h: number, flip = false) {
+  const L = Math.hypot(w, h),
+    half = Math.min(w, h) * 0.2, // half the width of the stairs
+    inset = half * Math.max(w / h, h / w), // so the ends stay inside the box
+    n = Math.max(2, Math.round((L - 2 * inset) / 7));
+  const at = (along: number, side: number) => {
+    const x = (along * w - side * h) / L,
+      y = (along * h + side * w) / L;
+    return `${(flip ? w - x : x).toFixed(1)} ${y.toFixed(1)}`;
+  };
+  const line = (along: number) => `M${at(along, -half)}L${at(along, half)}`;
+  return {
+    outline: `M${at(inset, -half)}L${at(L - inset, -half)}L${at(L - inset, half)}L${at(inset, half)}Z`,
+    steps: Array.from({ length: n - 1 }, (_, i) => line(inset + ((L - 2 * inset) * (i + 1)) / n)).join(""),
+  };
+}
 
 /** the saved map, filled in with the first version where it says nothing */
 export function mapFrom(saved: Partial<LoodsMap> | null): LoodsMap {

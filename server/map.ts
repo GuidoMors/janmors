@@ -15,7 +15,7 @@ const nums = (v: unknown, n: number) => {
   return v.map(num);
 };
 const KEY = /^[a-z0-9-]{1,60}$/;
-const KINDS = ["room", "stairs", "void", "out", "label"];
+const KINDS = ["room", "stairs", "stairs-h", "stairs-d", "void", "out", "label"];
 
 /** keeps only what the page draws, so nothing else can be stored */
 function clean(m: any) {
@@ -30,7 +30,13 @@ function clean(m: any) {
       vb,
       rooms: f.rooms.map((r: any) => {
         if (!KINDS.includes(r?.kind)) throw bad();
-        return { r: nums(r.r, 4), label: text(r.label ?? "", 60), kind: r.kind, ...(r.at === "br" ? { at: "br" } : {}) };
+        return {
+          r: nums(r.r, 4),
+          label: text(r.label ?? "", 60),
+          kind: r.kind,
+          ...(r.at === "br" ? { at: "br" } : {}),
+          ...(r.flip === true ? { flip: true } : {}),
+        };
       }),
     };
   });

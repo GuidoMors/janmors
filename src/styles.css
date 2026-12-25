@@ -1905,6 +1905,24 @@ code {
   border: 1.5px solid #8fb1c1;
   background: repeating-linear-gradient(0deg, #9fbfcd 0 2px, #dcebf1 2px 7px);
 }
+.lmap-room.stairs-h {
+  border: 1.5px solid #8fb1c1;
+  background: repeating-linear-gradient(90deg, #9fbfcd 0 2px, #dcebf1 2px 7px);
+}
+.lmap-room.stairs-d {
+  border: 0;
+  background: transparent;
+}
+.lmap-room.stairs-d path {
+  stroke: #9fbfcd;
+  stroke-width: 2px;
+  stroke-dasharray: none;
+}
+.lmap-room.stairs-d .outline {
+  fill: #dcebf1;
+  stroke: #8fb1c1;
+  stroke-width: 1.5px;
+}
 .lmap-room.void {
   border: 1.5px dashed #8fb1c1;
   background: #f4f7f8;
@@ -1921,7 +1939,8 @@ code {
 .editing .lmap-room {
   cursor: move;
 }
-.editing .lmap-room.label {
+.editing .lmap-room.label,
+.editing .lmap-room.stairs-d:not(.picked) {
   outline: 1px dashed #8fb1c1;
 }
 .lmap-room.picked {

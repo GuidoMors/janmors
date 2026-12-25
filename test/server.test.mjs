@@ -344,7 +344,19 @@ test("galleries", async () => {
 
 test("the map of the loods is saved whole, and nobody overwrites someone else", async () => {
   const map = {
-    floors: [{ id: "g", name: "Begane grond", vb: [0, 0, 700, 400], rooms: [{ r: [10, 10, 200, 100], label: "De loods", kind: "room", extra: "no" }] }],
+    floors: [
+      {
+        id: "g",
+        name: "Begane grond",
+        vb: [0, 0, 700, 400],
+        rooms: [
+          { r: [10, 10, 200, 100], label: "De loods", kind: "room", extra: "no" },
+          { r: [10, 10, 20, 80], label: "", kind: "stairs" },
+          { r: [10, 10, 80, 20], label: "", kind: "stairs-h" },
+          { r: [10, 10, 80, 80], label: "", kind: "stairs-d", flip: true },
+        ],
+      },
+    ],
     nodes: { begin: { f: "g", x: 20.04, y: 30 } },
     edges: [["begin", "entrance"]],
     names: { begin: "  Voordeur  ", entrance: " " },
@@ -358,6 +370,7 @@ test("the map of the loods is saved whole, and nobody overwrites someone else", 
   const got = (await admin.get("/api/map")).data;
   assert.equal(got.version, first.data.version);
   assert.deepEqual(got.map.floors[0].rooms[0], { r: [10, 10, 200, 100], label: "De loods", kind: "room" });
+  assert.deepEqual(got.map.floors[0].rooms.slice(1), map.floors[0].rooms.slice(1), "the three kinds of stairs");
   assert.deepEqual(got.map.nodes.begin, { f: "g", x: 20, y: 30 });
   assert.deepEqual(got.map.names, { begin: "Voordeur" });
   // a page that started from the older map is told so

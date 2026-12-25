@@ -333,3 +333,24 @@ test("a picture that fails is tried again with its signature, and the galleries 
   assert.equal(heard[0].from, "/img/a/r1/s.jpg?k=abc", "the address the gallery knows");
   assert.match(heard[0].to, /^\/img\/a\/r1\/s\.jpg\?k=abc&try=\d+$/);
 });
+
+test("diagonal stairs stay inside their box, whatever its shape", async () => {
+  Object.assign(globalThis, { location: { pathname: "/", search: "" }, history: { state: null }, addEventListener() {}, removeEventListener() {} });
+  const { diagonal } = await load("src/admin/loodsMap.ts");
+  const points = (d) => [...d.matchAll(/[ML](\S+) ([^MLZ]+)/g)].map((m) => [+m[1], +m[2]]);
+  for (const [w, h] of [
+    [80, 80],
+    [200, 30],
+    [6, 90],
+    [6, 6],
+  ])
+    for (const flip of [false, true]) {
+      const d = diagonal(w, h, flip),
+        all = points(d.outline + d.steps);
+      assert.ok(all.length >= 6);
+      for (const [x, y] of all) assert.ok(x >= -0.1 && x <= w + 0.1 && y >= -0.1 && y <= h + 0.1, `${w} by ${h}: ${x}, ${y}`);
+    }
+  const right = points(diagonal(80, 40).outline),
+    left = points(diagonal(80, 40, true).outline);
+  right.forEach(([x, y], i) => assert.ok(Math.abs(80 - x - left[i][0]) < 0.11 && y === left[i][1], "mirrored"));
+});

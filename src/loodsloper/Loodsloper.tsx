@@ -335,7 +335,7 @@ async function ready(src: string, wait = 8000) {
 }
 const OK = () => true;
 
-/** The photo covers the screen. What does not fit can be dragged into view; it starts with the first doorway in the middle. */
+/** The photo covers the screen. What does not fit can be dragged into view; every view starts with the middle of the photo in the middle of the screen. */
 function usePan(root: React.RefObject<HTMLElement | null>, view: string) {
   const [size, setSize] = useState([innerWidth, innerHeight]),
     [shift, setShift] = useState([0, 0]);
@@ -352,12 +352,9 @@ function usePan(root: React.RefObject<HTMLElement | null>, view: string) {
     W = Math.max(w, (h * 4) / 3),
     H = (W * 3) / 4,
     limit = (v: number, room: number) => Math.min(0, Math.max(-room, v));
-  const start = (v: string) => {
-    const door = VIEWS[v][0];
-    return [w / 2 - (W - w > w * 0.2 && door ? middle(door.shape)[0] : 0.5) * W, (h - H) / 2];
-  };
+  const start = [(w - W) / 2, (h - H) / 2];
   const boxOf = (v: string) => {
-    const [x, y] = start(v),
+    const [x, y] = start,
       [dx, dy] = v === view ? shift : [0, 0];
     return { width: W, height: H, left: limit(x + dx, W - w), top: limit(y + dy, H - h) };
   };
@@ -368,7 +365,7 @@ function usePan(root: React.RefObject<HTMLElement | null>, view: string) {
     pan: {
       onPointerDown: (e: PointerEvent) => {
         far.current = false;
-        if (e.isPrimary) drag.current = { x: e.clientX, y: e.clientY, from: [boxOf(view).left - start(view)[0], boxOf(view).top - start(view)[1]] };
+        if (e.isPrimary) drag.current = { x: e.clientX, y: e.clientY, from: [boxOf(view).left - start[0], boxOf(view).top - start[1]] };
       },
       onPointerMove: (e: PointerEvent) => {
         const d = drag.current;

@@ -1521,6 +1521,17 @@ code {
   flex-wrap: wrap;
   align-items: center;
 }
+.gal-moving {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-weight: 600;
+}
 .gal-file {
   display: flex;
   flex-wrap: wrap;

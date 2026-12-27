@@ -21,6 +21,7 @@ import { useLang } from "../loodsloper/Loodsloper";
 import { go, usePlace } from "../router";
 import { sendWaiting } from "../studio/keep";
 import Accounts from "./Accounts";
+import { onFiled } from "./filing";
 import Galleries from "./Galleries";
 import { library, shapeOf, type Changed } from "./library";
 import Paint from "./Paint";
@@ -202,6 +203,20 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
   useEffect(() => {
     void refresh();
   }, []);
+  // photos that moved to a gallery's folder, perhaps started before this page was opened
+  useEffect(
+    () =>
+      onFiled(({ moved: n, error }) => {
+        setList(library.list());
+        void attempt(
+          async () => {
+            if (error) throw error;
+          },
+          n ? t(n === 1 ? "1 photo moved." : "{n} photos moved.", { n }) : t("All photos are already in the folder of this gallery."),
+        );
+      }),
+    [attempt, t],
+  );
   // paintings saved without internet wait on this device; they go as soon as there is a connection
   useEffect(() => {
     const go = () =>

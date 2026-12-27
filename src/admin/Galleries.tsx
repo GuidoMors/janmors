@@ -5,7 +5,8 @@ import { api } from "../api";
 import { guard, usePlace } from "../router";
 import ShowView from "../show/ShowView";
 import { healed, PhotoPicker, Sure, useAdmin } from "./Admin";
-import { library, shapeOf } from "./library";
+import { fileGallery, filing, onFiled, useFiling } from "./filing";
+import { shapeOf } from "./library";
 import LookPreview from "./LookPreview";
 import SpotMaker from "./SpotMaker";
 import { forUpload } from "./picture";
@@ -33,20 +34,21 @@ const GROUNDS: Record<string, string> = {
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export default function Galleries() {
-  const { t, photos, state, attempt, refresh, say } = useAdmin(),
+  const { t, photos, state, attempt, refresh } = useAdmin(),
     { query } = usePlace();
   const [saved, setSaved] = useState<Gallery[] | null>(null),
     [drafts, setDrafts] = useState<Record<string, Gallery>>({}),
-    [id, setId] = useState("");
+    [id, setId] = useState(() => filing()?.gallery ?? "");
   const [pick, setPick] = useState<"" | "works" | "ground">(query.has("add") ? "works" : ""),
     [sel, setSel] = useState(0),
     [ask, setAsk] = useState(false),
     [preview, setPreview] = useState<string[]>([]),
     [naming, setNaming] = useState(false),
     [bgOpen, setBgOpen] = useState(false),
-    [hiding, setHiding] = useState(false),
-    // while photos move to the gallery's folder: how far it is
-    [moving, setMoving] = useState("");
+    [hiding, setHiding] = useState(false);
+  // while photos move to a gallery's folder: how far it is. The saved galleries change along, so this page waits
+  const busy = useFiling(),
+    moving = busy && (busy.all ? t("Moving {n} of {all}…", { n: busy.n, all: busy.all }) : t("One moment…"));
   const byId = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos]);
 
   useEffect(() => {
@@ -56,6 +58,17 @@ export default function Galleries() {
       setId((i) => i || (galleries[0]?.id ?? ""));
     });
   }, []);
+  useEffect(
+    () =>
+      onFiled(
+        () =>
+          void api.galleries().then(
+            (r) => setSaved(r.galleries),
+            () => {},
+          ),
+      ),
+    [],
+  );
   // what you changed stays while you look at other galleries, until you save or leave this page
   const all = useMemo(() => {
     const list = saved ?? [];
@@ -125,39 +138,6 @@ export default function Galleries() {
       choose(rest[0]?.id ?? "");
     });
 
-  /** Puts the photos of this gallery in a folder with its name, inside the galleries folder in Dropbox. What is there already stays. */
-  const file = () =>
-    g &&
-    attempt(async () => {
-      setMoving(t("One moment…"));
-      let moved = 0;
-      try {
-        const { id: folder } = await api.galleryFolder(g.name);
-        // where the photos are now, not when this page was opened
-        await refresh();
-        const now = new Map(library.list().photos.map((p) => [p.id, p])),
-          todo = [...new Set(g.works.map((w) => w.photo))].flatMap((photo) => {
-            const p = now.get(photo);
-            return p?.name && p.folder !== folder ? [{ id: p.id, name: p.name }] : [];
-          });
-        for (; moved < todo.length; moved += 10) {
-          setMoving(t("Moving {n} of {all}…", { n: moved + 1, all: todo.length }));
-          await api.movePhotos(todo.slice(moved, moved + 10), folder);
-        }
-        const n = todo.length;
-        say(n ? t(n === 1 ? "1 photo moved." : "{n} photos moved.", { n }) : t("All photos are already in the folder of this gallery."));
-      } finally {
-        // moving can give photos a new version or name, and then the saved galleries change too
-        await refresh();
-        await healed();
-        await api.galleries().then(
-          (r) => setSaved(r.galleries),
-          () => {},
-        );
-        setMoving("");
-      }
-    });
-
   const shows = useMemo(() => new Map(all.map((x) => [x.id, x])), [all]);
   const load = useCallback(
     async (x: string) => {
@@ -225,6 +205,11 @@ export default function Galleries() {
         </section>
       </div>
       <div className="gal-main">
+        {moving && (
+          <p role="status" className="gal-moving">
+            {moving}
+          </p>
+        )}
         {wanted && (
           <div className="wanted">
             <img alt="" src={photoSrc(wanted, "s")} />
@@ -334,8 +319,12 @@ export default function Galleries() {
             </section>
             <section aria-label={t("Works")} className="gal-row">
               <div className="gal-file">
-                <button className="b line" disabled={!!moving || dirty || !g.works.length || state !== "ready"} onClick={() => void file()}>
-                  {moving || t("Move images to this gallery folder")}
+                <button
+                  className="b line"
+                  disabled={!!moving || dirty || !g.works.length || state !== "ready"}
+                  onClick={() => void fileGallery(g, () => refresh().then(healed))}
+                >
+                  {t("Move images to this gallery folder")}
                 </button>
                 {dirty && <small>{t("Save your changes first.")}</small>}
               </div>

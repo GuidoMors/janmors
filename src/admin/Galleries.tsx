@@ -157,6 +157,8 @@ export default function Galleries() {
     void shapeOf(photoSrc(p, "s")).then((ar) =>
       setDrafts((d) => {
         const cur = d[gid] ?? start;
+        // a photo is in a gallery only once, also after two quick taps
+        if (cur.works.some((w) => w.photo === p.id)) return d;
         return { ...d, [gid]: { ...cur, works: [...cur.works, { photo: p.id, rev: p.rev, ar, name: p.title, title: "", spots: [] }] } };
       }),
     );
@@ -381,7 +383,7 @@ export default function Galleries() {
                   {t(pick === "works" ? "Done adding" : "Add photos")}
                 </button>
               </div>
-              {pick === "works" && <PhotoPicker label={(n) => t("Add {name}", { name: n })} onPick={add} />}
+              {pick === "works" && <PhotoPicker chosen={new Set(g.works.map((w) => w.photo))} label={(n) => t("Add {name}", { name: n })} onPick={add} />}
             </section>
             {work && photo && (
               <section aria-label={t("Hidden galleries")} className="gal-row gal-last">

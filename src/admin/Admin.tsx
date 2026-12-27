@@ -353,8 +353,8 @@ export function Sure({ question, yes, no, onYes, onNo }: { question: string; yes
   );
 }
 
-/** Small photos to choose from, with a folder choice and a search box */
-export function PhotoPicker({ label, onPick }: { label: (title: string) => string; onPick: (p: Photo) => void }) {
+/** Small photos to choose from, with a folder choice and a search box. Photos in `chosen` have a border and cannot be picked again. */
+export function PhotoPicker({ label, chosen, onPick }: { label: (title: string) => string; chosen?: Set<string>; onPick: (p: Photo) => void }) {
   const { t, photos, folders, state } = useAdmin(),
     [folder, setFolder] = useState("*"),
     [find, setFind] = useState(""),
@@ -377,7 +377,15 @@ export function PhotoPicker({ label, onPick }: { label: (title: string) => strin
       {!list.length && <p>{state === "loading" ? t("One moment…") : t("No photos found.")}</p>}
       <div className="picker-grid">
         {list.slice(0, max).map((p) => (
-          <button key={p.id} aria-label={label(p.title)} title={p.title} onClick={() => onPick(p)}>
+          <button
+            key={p.id}
+            aria-label={label(p.title)}
+            title={p.title}
+            aria-pressed={chosen?.has(p.id)}
+            onClick={() => {
+              if (!chosen?.has(p.id)) onPick(p);
+            }}
+          >
             <Thumb src={photoSrc(p, "s")} />
           </button>
         ))}

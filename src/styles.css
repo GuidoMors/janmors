@@ -1010,6 +1010,10 @@ input[type="file"] {
   background: #cfd6d6;
   aspect-ratio: 1;
 }
+.picker-grid button[aria-pressed="true"] {
+  box-shadow: 0 0 0 4px var(--red);
+  cursor: default;
+}
 .picker-grid img {
   display: block;
   width: 100%;

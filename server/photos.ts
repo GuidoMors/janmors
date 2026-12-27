@@ -3,6 +3,7 @@
 // Dropbox takes those as paths too, and "id:..." for a file.
 import * as dropbox from "./dropbox";
 import { Problem, type Env } from "./env";
+import { cleanName, GALLERIES } from "../shared/folder";
 import type { Photo } from "../shared/show";
 
 type Entry = dropbox.FileEntry & { ".tag": "file" | "folder" | "deleted" };
@@ -79,13 +80,7 @@ export async function filesIn(env: Env, folder: unknown) {
   return all.filter((e) => e[".tag"] === "file").map((e) => ({ id: e.id.replace(/^id:/, ""), name: e.name }));
 }
 export const safeName = (name: unknown) => {
-  const n = String(name ?? "")
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\.+|\.+$/g, "")
-    .slice(0, 120)
-    .trim();
+  const n = cleanName(name);
   if (!n) throw new Problem(400, "Give it a name first.");
   return n;
 };
@@ -102,8 +97,6 @@ export async function makeFolder(env: Env, name: unknown, inside: unknown) {
   });
   return { id: m.path_lower };
 }
-/** The folder at the top of Dropbox, made by the owner, where every gallery can have a folder of its own */
-const GALLERIES = "/janmors.art galerijen";
 /** The folder with the name of a gallery; made when it is not there yet. */
 export async function galleryFolder(env: Env, name: unknown) {
   const path = `${GALLERIES}/${safeName(name)}`;

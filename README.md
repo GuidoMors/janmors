@@ -93,7 +93,7 @@ For Dropbox on your own computer, add `http://localhost:5180/api/dropbox/callbac
 
 ## A Dropbox folder for each gallery
 
-The button "Move images to this gallery folder" on the Galleries page moves the photos of a gallery to `janmors.art galerijen/<name of the gallery>` in Dropbox. The top folder must exist; the gallery's own folder is made when needed. The name is in `GALLERIES` in `server/photos.ts`.
+The button "Move images to this gallery folder" on the Galleries page moves the photos of a gallery to `janmors.art galerijen/<name of the gallery>` in Dropbox. The top folder must exist; the gallery's own folder is made when needed. When all of them are there already, the button is grey and says so. The name is in `GALLERIES` in `shared/folder.ts`.
 
 ## Accounts
 

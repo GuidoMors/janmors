@@ -218,6 +218,7 @@ export const nl: Record<string, string> = {
   "Standard backgrounds": "Standaard achtergronden",
   "Add photos": "Foto's toevoegen",
   "Move images to this gallery folder": "Foto's naar de map van deze galerij verplaatsen",
+  "All images are already in this gallery folder": "Alle foto's staan al in de map van deze galerij",
   "Moving {n} of {all}…": "{n} van {all} verplaatsen…",
   "All photos are already in the folder of this gallery.": "Alle foto's staan al in de map van deze galerij.",
   "Save your changes first.": "Sla eerst je wijzigingen op.",

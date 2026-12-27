@@ -1,6 +1,7 @@
 // Making galleries: the look, the background, the works and the galleries hidden inside them.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { BACKGROUNDS, bgOf, buildShow, ownBg, photoSrc, type Gallery, type GalleryWork, type Photo } from "../../shared/show";
+import { folderOf } from "../../shared/folder";
 import { api } from "../api";
 import { guard, usePlace } from "../router";
 import ShowView from "../show/ShowView";
@@ -170,6 +171,9 @@ export default function Galleries() {
     edit({ works: w });
     setSel(j);
   };
+  // the photos that are still in Dropbox: when all of them are in the folder of this gallery there is nothing to move
+  const inDropbox = g ? g.works.flatMap((w) => byId.get(w.photo) ?? []) : [],
+    filed = !!g && inDropbox.length > 0 && inDropbox.every((p) => p.folder === folderOf(g.name));
   const wanted = byId.get(query.get("add") ?? "");
   const work = g?.works[sel],
     photo = work && byId.get(work.photo),
@@ -323,12 +327,12 @@ export default function Galleries() {
               <div className="gal-file">
                 <button
                   className="b line"
-                  disabled={!!moving || dirty || !g.works.length || state !== "ready"}
+                  disabled={!!moving || filed || dirty || !g.works.length || state !== "ready"}
                   onClick={() => void fileGallery(g, () => refresh().then(healed))}
                 >
-                  {t("Move images to this gallery folder")}
+                  {t(filed ? "All images are already in this gallery folder" : "Move images to this gallery folder")}
                 </button>
-                {dirty && <small>{t("Save your changes first.")}</small>}
+                {dirty && !filed && <small>{t("Save your changes first.")}</small>}
               </div>
               <div className="gal-works">
                 {g.works.map((w, i) => {

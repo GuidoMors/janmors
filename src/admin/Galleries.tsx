@@ -4,8 +4,8 @@ import { BACKGROUNDS, bgOf, buildShow, ownBg, photoSrc, type Gallery, type Galle
 import { api } from "../api";
 import { guard, usePlace } from "../router";
 import ShowView from "../show/ShowView";
-import { PhotoPicker, Sure, useAdmin } from "./Admin";
-import { shapeOf } from "./library";
+import { healed, PhotoPicker, Sure, useAdmin } from "./Admin";
+import { library, shapeOf } from "./library";
 import LookPreview from "./LookPreview";
 import SpotMaker from "./SpotMaker";
 import { forUpload } from "./picture";
@@ -33,7 +33,7 @@ const GROUNDS: Record<string, string> = {
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export default function Galleries() {
-  const { t, isAdmin, photos, state, attempt, refresh } = useAdmin(),
+  const { t, photos, state, attempt, refresh, say } = useAdmin(),
     { query } = usePlace();
   const [saved, setSaved] = useState<Gallery[] | null>(null),
     [drafts, setDrafts] = useState<Record<string, Gallery>>({}),
@@ -44,7 +44,9 @@ export default function Galleries() {
     [preview, setPreview] = useState<string[]>([]),
     [naming, setNaming] = useState(false),
     [bgOpen, setBgOpen] = useState(false),
-    [hiding, setHiding] = useState(false);
+    [hiding, setHiding] = useState(false),
+    // while photos move to the gallery's folder: how far it is
+    [moving, setMoving] = useState("");
   const byId = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos]);
 
   useEffect(() => {
@@ -123,6 +125,39 @@ export default function Galleries() {
       choose(rest[0]?.id ?? "");
     });
 
+  /** Puts the photos of this gallery in a folder with its name, inside the galleries folder in Dropbox. What is there already stays. */
+  const file = () =>
+    g &&
+    attempt(async () => {
+      setMoving(t("One moment…"));
+      let moved = 0;
+      try {
+        const { id: folder } = await api.galleryFolder(g.name);
+        // where the photos are now, not when this page was opened
+        await refresh();
+        const now = new Map(library.list().photos.map((p) => [p.id, p])),
+          todo = [...new Set(g.works.map((w) => w.photo))].flatMap((photo) => {
+            const p = now.get(photo);
+            return p?.name && p.folder !== folder ? [{ id: p.id, name: p.name }] : [];
+          });
+        for (; moved < todo.length; moved += 10) {
+          setMoving(t("Moving {n} of {all}…", { n: moved + 1, all: todo.length }));
+          await api.movePhotos(todo.slice(moved, moved + 10), folder);
+        }
+        const n = todo.length;
+        say(n ? t(n === 1 ? "1 photo moved." : "{n} photos moved.", { n }) : t("All photos are already in the folder of this gallery."));
+      } finally {
+        // moving can give photos a new version or name, and then the saved galleries change too
+        await refresh();
+        await healed();
+        await api.galleries().then(
+          (r) => setSaved(r.galleries),
+          () => {},
+        );
+        setMoving("");
+      }
+    });
+
   const shows = useMemo(() => new Map(all.map((x) => [x.id, x])), [all]);
   const load = useCallback(
     async (x: string) => {
@@ -163,7 +198,7 @@ export default function Galleries() {
   const fixedGround = g ? LOOKS[g.look].ground : undefined;
 
   return (
-    <div className="cols photos-page">
+    <div className="cols photos-page" inert={!!moving}>
       {/* the galleries: a light blue bar of their own, like the folders on the photos page */}
       <div className="folders-bar">
         <section aria-label={t("Your galleries")} className="folders">
@@ -298,6 +333,12 @@ export default function Galleries() {
               )}
             </section>
             <section aria-label={t("Works")} className="gal-row">
+              <div className="gal-file">
+                <button className="b line" disabled={!!moving || dirty || !g.works.length || state !== "ready"} onClick={() => void file()}>
+                  {moving || t("Move images to this gallery folder")}
+                </button>
+                {dirty && <small>{t("Save your changes first.")}</small>}
+              </div>
               <div className="gal-works">
                 {g.works.map((w, i) => {
                   const p = byId.get(w.photo),

@@ -1521,6 +1521,13 @@ code {
   flex-wrap: wrap;
   align-items: center;
 }
+.gal-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.gal-file small,
 .gal-actions small {
   color: #6b7375;
 }

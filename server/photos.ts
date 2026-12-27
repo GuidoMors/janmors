@@ -102,6 +102,24 @@ export async function makeFolder(env: Env, name: unknown, inside: unknown) {
   });
   return { id: m.path_lower };
 }
+/** The folder at the top of Dropbox, made by the owner, where every gallery can have a folder of its own */
+const GALLERIES = "/janmors.art galerijen";
+/** The folder with the name of a gallery; made when it is not there yet. */
+export async function galleryFolder(env: Env, name: unknown) {
+  const path = `${GALLERIES}/${safeName(name)}`;
+  // Dropbox would make a missing top folder too, so look first
+  const at = (p: string) =>
+    dropbox.call<Entry>(env, "files/get_metadata", { path: p }).catch((e) => {
+      if (e instanceof Problem && e.status === 404) return null;
+      throw e;
+    });
+  if ((await at(GALLERIES))?.[".tag"] !== "folder")
+    throw new Problem(404, "The folder “janmors.art galerijen” is not at the top of Dropbox. Make it there first.");
+  const there = await at(path);
+  if (!there) return makeFolder(env, name, GALLERIES);
+  if (there[".tag"] !== "folder") throw new Problem(409, "Something with that name already exists in Dropbox.");
+  return { id: there.path_lower };
+}
 /**
  * Moves files to another folder (an id; '' is the top). They keep their id, so galleries and rooms keep them.
  * The browser sends the names, so this needs one call to Dropbox for each file and no more.

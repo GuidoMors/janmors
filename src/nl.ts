@@ -212,6 +212,12 @@ export const nl: Record<string, string> = {
   "Choose a background": "Kies een achtergrond",
   "Standard backgrounds": "Standaard achtergronden",
   "Add photos": "Foto's toevoegen",
+  "Move images to this gallery folder": "Foto's naar de map van deze galerij verplaatsen",
+  "Moving {n} of {all}…": "{n} van {all} verplaatsen…",
+  "All photos are already in the folder of this gallery.": "Alle foto's staan al in de map van deze galerij.",
+  "Save your changes first.": "Sla eerst je wijzigingen op.",
+  "The folder “janmors.art galerijen” is not at the top of Dropbox. Make it there first.":
+    "De map “janmors.art galerijen” staat niet bovenaan in Dropbox. Maak hem daar eerst.",
   "Done adding": "Klaar met toevoegen",
   "Add {name}": "Voeg {name} toe",
   "Select {name}": "Kies {name}",

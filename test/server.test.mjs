@@ -254,6 +254,21 @@ test("uploading, folders and deleting", async () => {
   assert.ok(!box.files.has("/été 2026"));
 });
 
+test("a gallery gets a folder of its own", async () => {
+  const make = (name, who = user) => who.post("/api/folders/gallery", { name });
+  assert.equal((await make("Sea")).status, 404, "the top folder is made by the owner");
+  assert.ok(!box.files.has("/janmors.art galerijen"));
+  box.folder("/janmors.art galerijen");
+  const first = await make("Sea/Air");
+  assert.equal(first.data.id, "/janmors.art galerijen/sea air", JSON.stringify(first.data));
+  assert.equal((await make("sea air")).data.id, first.data.id, "a folder that is there is used again");
+  box.put("/janmors.art galerijen/file");
+  assert.equal((await make("file")).status, 409);
+  assert.equal((await make(" ")).status, 400);
+  assert.equal((await make("x", guest)).status, 401);
+  box.remove("/janmors.art galerijen");
+});
+
 test("a user paints and makes galleries, and nothing more", async () => {
   const p = await user.post(`/api/paintings?title=${encodeURIComponent("Sea (painted)")}`, tinyJpeg(480, 320));
   assert.equal(p.data.photo.title, "Sea (painted)");

@@ -196,7 +196,7 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
       setState("ready");
       const c = await library.sync(() => setList(library.list()));
       if (c.any) setList(library.list());
-      if (c.gone.size || c.renewed.size) void heal(c);
+      if (c.gone.size || c.renewed.size) healing = healing.then(() => heal(c));
     });
   }, [attempt]);
   useEffect(() => {
@@ -283,6 +283,9 @@ function Inside({ me, setMe }: { me: User; setMe: (u: User | null) => void }) {
   );
 }
 
+let healing: Promise<void> = Promise.resolve();
+/** Resolves when the saved galleries are up to date with the last refresh; their versions may have changed */
+export const healed = () => healing;
 /**
  * Galleries and painted rooms keep the version and name of their photos. When a photo changes or goes in Dropbox,
  * the device that notices brings them up to date, so visitors see the photo as it is now, and nothing that is gone.

@@ -91,6 +91,10 @@ For Dropbox on your own computer, add `http://localhost:5180/api/dropbox/callbac
 - A new text: write it in English inside `t("…")` and add the Dutch to `src/nl.ts`. A test fails when one is missing.
 - A new table or column: add a file to `migrations/`, such as `0002_….sql`. Never change one that is already online.
 
+## A Dropbox folder for each gallery
+
+The button "Move images to this gallery folder" on the Galleries page moves the photos of a gallery to `janmors.art galerijen/<name of the gallery>` in Dropbox. The top folder must exist; the gallery's own folder is made when needed. The name is in `GALLERIES` in `server/photos.ts`.
+
 ## Accounts
 
 | | Admin | User |

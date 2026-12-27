@@ -76,6 +76,8 @@ export const api = {
   renamePhoto: (id: string, title: string) => send<{ title: string }>("PATCH", `/photos/${q(id)}`, { title }),
   deletePhoto: (id: string) => send("DELETE", `/photos/${q(id)}`),
   makeFolder: (name: string, parent: string) => send<{ id: string }>("POST", "/folders", { name, parent }),
+  /** the folder of a gallery, made when it is not there yet */
+  galleryFolder: (name: string) => send<{ id: string }>("POST", "/folders/gallery", { name }),
   movePhotos: (files: { id: string; name: string }[], folder: string) => send<{ moved: number }>("POST", "/photos/move", { files, folder }),
   moveFolder: (id: string, to: string) => send<{ id: string }>("POST", "/folders/move", { id, to }),
   renameFolder: (id: string, name: string) => send<{ id: string }>("POST", "/folders/rename", { id, name }),

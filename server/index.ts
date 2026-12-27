@@ -329,6 +329,7 @@ app.get("/api/photos/:id/dropbox", async (c) => {
 });
 app.delete("/api/photos/:id", async (c) => {
   admin(c);
+  await galleries.notUsed(c.env, c.req.param("id"));
   await photos.removePhoto(c.env, c.req.param("id"));
   return c.json({});
 });

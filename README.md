@@ -102,6 +102,6 @@ The button "Move images to this gallery folder" on the Galleries page moves the 
 | Make, change and delete galleries | yes | yes |
 | Paint, saved as a new photo | yes | yes |
 | Make folders and move photos | yes | yes |
-| Upload, rename and delete photos, delete folders | yes | no |
+| Upload, rename and delete photos (not those in a gallery), delete folders | yes | no |
 | Change Loodsloper rooms: place galleries, paint them, choose the painted or original version | yes | yes |
 | Accounts, passwords and Dropbox | yes | no |

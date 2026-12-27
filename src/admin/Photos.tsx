@@ -1,6 +1,6 @@
 // The photos in Dropbox: folders, moving, uploading, titles.
-import { useEffect, useRef, useState, type PointerEvent as Press } from "react";
-import { photoSrc } from "../../shared/show";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as Press } from "react";
+import { photosOf, photoSrc, type Gallery } from "../../shared/show";
 import { Thumb } from "./Thumb";
 import { api } from "../api";
 import { Link, Sure, useAdmin } from "./Admin";
@@ -53,6 +53,18 @@ export default function Photos() {
     other = others.find((f) => f.id === sel),
     empty = !!here && filesOf === dir && !list.length && !files.length && !folders.some((f) => f.id.startsWith(here.id + "/")),
     chosenPhotos = many ? [...many].filter((id) => known.has(id)) : [];
+  // photos in a gallery cannot be deleted; the server checks it too, so without this list the page only finds out later
+  const [galleries, setGalleries] = useState<Gallery[]>([]);
+  useEffect(() => {
+    if (isAdmin)
+      api.galleries().then(
+        (r) => setGalleries(r.galleries),
+        () => {},
+      );
+  }, [isAdmin]);
+  const inGallery = useMemo(() => new Map(galleries.flatMap((g) => photosOf(g).map((id) => [id, g.name] as const))), [galleries]),
+    deletable = chosenPhotos.filter((id) => !inGallery.has(id)),
+    staying = chosenPhotos.length - deletable.length;
   const [title, setTitle] = useState("");
   useEffect(() => {
     setTitle(photo?.title ?? "");
@@ -480,23 +492,25 @@ export default function Photos() {
                 )}
               </p>
               <MoveTo ids={[...many]} busy={busy} onMove={move} />
+              {isAdmin && staying > 0 && (
+                <p>
+                  {t(staying === 1 ? "1 chosen photo is in a gallery and cannot be deleted." : "{n} chosen photos are in a gallery and cannot be deleted.", {
+                    n: staying,
+                  })}
+                </p>
+              )}
               {isAdmin && ask !== "many" && (
-                <button className="danger" disabled={!chosenPhotos.length || !!busy} onClick={() => setAsk("many")}>
+                <button className="danger" disabled={!deletable.length || !!busy} onClick={() => setAsk("many")}>
                   {busy || t("Delete chosen photos")}
                 </button>
               )}
-              {ask === "many" && (
+              {ask === "many" && deletable.length > 0 && (
                 <Sure
-                  question={t(
-                    chosenPhotos.length === 1
-                      ? "Delete the chosen photo from Dropbox? It also disappears from galleries."
-                      : "Delete these {n} photos from Dropbox? They also disappear from galleries.",
-                    { n: chosenPhotos.length },
-                  )}
+                  question={t(deletable.length === 1 ? "Delete 1 photo from Dropbox?" : "Delete {n} photos from Dropbox?", { n: deletable.length })}
                   yes={t("Delete")}
                   no={t("Keep")}
                   onNo={() => setAsk("")}
-                  onYes={() => void remove(chosenPhotos)}
+                  onYes={() => void remove(deletable)}
                 />
               )}
             </>
@@ -537,14 +551,17 @@ export default function Photos() {
                 {t("Open in Dropbox")}
               </a>
               <MoveTo ids={[photo.id]} from={photo.folder} busy={busy} onMove={move} />
-              {isAdmin && ask !== "photo" && (
+              {isAdmin && inGallery.has(photo.id) && (
+                <p>{t("This photo is in the gallery “{name}”, so it cannot be deleted.", { name: inGallery.get(photo.id)! })}</p>
+              )}
+              {isAdmin && !inGallery.has(photo.id) && ask !== "photo" && (
                 <button className="danger" onClick={() => setAsk("photo")}>
                   {t("Delete photo")}
                 </button>
               )}
-              {ask === "photo" && (
+              {ask === "photo" && !inGallery.has(photo.id) && (
                 <Sure
-                  question={t("Delete “{name}” from Dropbox? It also disappears from galleries.", { name: photo.title })}
+                  question={t("Delete “{name}” from Dropbox?", { name: photo.title })}
                   yes={t("Delete photo")}
                   no={t("Keep photo")}
                   onNo={() => setAsk("")}

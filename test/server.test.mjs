@@ -341,6 +341,16 @@ test("galleries", async () => {
     show.works[0].spots.map((s) => [s.to, s.t, s.cover.k]),
     [["gallery-deep", "Deep", face.id]],
   );
+  // a photo in a gallery cannot be deleted, and neither can the background of one
+  for (const p of [sea, face]) assert.equal((await admin.del(`/api/photos/${p.id}`)).status, 409);
+  box.put("/ground.jpg");
+  const ground = await byTitle("ground"),
+    only = { ...deep, bg: `photo-${ground.id}~${ground.rev}`, works: [] };
+  assert.equal((await user.put("/api/galleries/gallery-ground", { ...only, name: "Ground" })).status, 200);
+  assert.equal((await admin.del(`/api/photos/${ground.id}`)).status, 409);
+  assert.ok(await file(ground.id), "still in Dropbox");
+  await user.del("/api/galleries/gallery-ground");
+  assert.equal((await admin.del(`/api/photos/${ground.id}`)).status, 200, "out of the gallery, so it can go");
   // two people at once: the second one hears about it
   assert.equal((await admin.put("/api/galleries/gallery-main", { ...main, name: "Newer", version })).status, 200);
   assert.equal((await user.put("/api/galleries/gallery-main", { ...main, name: "Older", version })).status, 409);

@@ -1,7 +1,7 @@
 import { newId } from "./auth";
 import { Problem, type Env } from "./env";
 import { current } from "./photos";
-import { BACKGROUNDS, buildShow, LOOKS, ownBg, photoSrc, type Box, type Gallery, type GalleryWork } from "../shared/show";
+import { BACKGROUNDS, buildShow, LOOKS, ownBg, photosOf, photoSrc, type Box, type Gallery, type GalleryWork } from "../shared/show";
 import { makeKey, sign } from "../shared/sign";
 
 /** Signs photos for pictures that visitors may see */
@@ -35,6 +35,11 @@ const gallery = (r: Row): Gallery => ({ id: r.id, name: r.name, look: r.look, bg
 export async function list(env: Env) {
   const { results } = await env.DB.prepare("SELECT * FROM galleries ORDER BY created_at").all<Row>();
   return results.map(gallery);
+}
+/** Refuses when a gallery uses this photo; then it cannot be deleted */
+export async function notUsed(env: Env, photo: string) {
+  if ((await list(env)).some((g) => photosOf(g).includes(photo)))
+    throw new Problem(409, "This photo is in a gallery, so it cannot be deleted. Take it out of the gallery first.");
 }
 /** Saves one gallery. `version` is what the editor started from; 0 makes a new one. */
 export async function save(env: Env, id: string, b: Record<string, any>) {

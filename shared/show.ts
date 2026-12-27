@@ -66,6 +66,8 @@ export const ownBg = (bg: string) => {
   const m = /^photo-([\w-]+)~(\w+)$/.exec(bg);
   return m ? { id: m[1], rev: m[2] } : null;
 };
+/** The photos a gallery uses: its works and its own background. These cannot be deleted. */
+export const photosOf = (g: Pick<Gallery, "bg" | "works">) => [...g.works.map((w) => w.photo), ...(ownBg(g.bg) ? [ownBg(g.bg)!.id] : [])];
 export const bgOf = (p: { id: string; rev: string }) => `photo-${p.id}~${p.rev}`;
 
 /**

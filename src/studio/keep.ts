@@ -6,6 +6,8 @@ export interface DraftLayer {
   name: string;
   lock: boolean;
   eye: boolean;
+  /** how opaque the layer is, in percent; 100 when not given */
+  op?: number;
   photo?: boolean;
   /** the pixels, as PNG; none for the photo layer while it is still the photo itself */
   png?: Blob;

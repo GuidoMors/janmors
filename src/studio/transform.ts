@@ -136,4 +136,23 @@ export function bounds(c: HTMLCanvasElement): Box | null {
   if (x1 < 0) return null;
   return { cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
-export const still = (p: Place, b: Box) => p.x === b.cx && p.y === b.cy && p.sx === 1 && p.sy === 1 && p.r === 0;
+export const same = (a: Place, b: Place) => a.x === b.x && a.y === b.y && a.sx === b.sx && a.sy === b.sy && a.r === b.r;
+/** whether a point on the canvas lies within the frame */
+export function inside(p: Place, b: Box, q: Pt): boolean {
+  const v = turnBy(-p.r, [q[0] - p.x, q[1] - p.y]);
+  return Math.abs(v[0]) <= (b.w * Math.abs(p.sx)) / 2 && Math.abs(v[1]) <= (b.h * Math.abs(p.sy)) / 2;
+}
+/** the smallest upright box around a box (or nothing) and some points */
+export function around(b: Box | null, pts: Pt[]): Box {
+  const xs = pts.map((q) => q[0]),
+    ys = pts.map((q) => q[1]);
+  if (b) {
+    xs.push(b.cx - b.w / 2, b.cx + b.w / 2);
+    ys.push(b.cy - b.h / 2, b.cy + b.h / 2);
+  }
+  const x0 = Math.min(...xs),
+    x1 = Math.max(...xs),
+    y0 = Math.min(...ys),
+    y1 = Math.max(...ys);
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+}

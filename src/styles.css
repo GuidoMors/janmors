@@ -1393,7 +1393,9 @@ code {
     gap: 0 !important;
   }
   .studio-bar > button {
-    flex: 0 1 44px !important;
+    /* nine buttons in one row, also on a narrow phone */
+    flex: 0 1 calc(100% / 9) !important;
+    max-width: 44px;
     min-width: 0;
   }
   .studio-size {

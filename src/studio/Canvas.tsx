@@ -63,8 +63,8 @@ export default class Canvas extends Component<StudioProps, any> {
       "Palette knife",
       "Splatter",
     ];
-    const hsv = (x) => {
-      const c = [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16) / 255),
+    this.toHsv = (rgb) => {
+      const c = rgb.map((x) => x / 255),
         M = Math.max(...c),
         d = M - Math.min(...c);
       let h = 0;
@@ -99,13 +99,19 @@ export default class Canvas extends Component<StudioProps, any> {
       "#1e96c8",
       "#8ed3ea",
       "#4d2a63",
-    ].map((x) => (x ? hsv(x) : null));
+    ].map((x) => (x ? this.toHsv([1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16))) : null));
     this.state = {
       panel: "",
       brush: 2,
       size: 48,
       opacity: 90,
       erase: false,
+      /** the eraser has its own stroke, size and strength */
+      eraseBrush: 0,
+      eraseSize: 48,
+      eraseOpacity: 100,
+      /** the next tap on the painting takes the colour there */
+      pick: false,
       /** the tool that moves, resizes and turns the chosen layer */
       move: false,
       h: 221,
@@ -130,6 +136,10 @@ export default class Canvas extends Component<StudioProps, any> {
       ],
     };
     this.C = {};
+    /** per layer that was moved partly past the edge: its pixels from before, so moving it back loses nothing (never changed in place) */
+    this.rec = {};
+    /** counts every change, to know if something changed while saving */
+    this.changes = 0;
     this.nid = 2;
     this.und = [];
     this.red = [];
@@ -143,7 +153,34 @@ export default class Canvas extends Component<StudioProps, any> {
     this.down = (e) => this.onDown(e);
     this.move = (e) => this.onMove(e);
     this.up = (e) => this.onUp(e);
-    this.setSize = (e) => this.setState({ size: +e.target.value });
+    this.setSize = (e) => {
+      this.setState({ [this.state.erase ? "eraseSize" : "size"]: +e.target.value }, () => this.showRing());
+    };
+    this.setEraseOp = (e) => this.setState({ eraseOpacity: +e.target.value });
+    // one undo step for a whole drag of the slider
+    this.setLayerOp = (e) => {
+      const l = this.cur(),
+        op = +e.target.value;
+      if (this.opOf !== l.id) this.keepList();
+      this.opOf = l.id;
+      this.touch();
+      this.setState({ L: this.state.L.map((q) => (q.id === l.id ? { ...q, op } : q)) });
+    };
+    this.layerOpDone = () => {
+      this.opOf = null;
+    };
+    this.tPick = () => {
+      this.setState({ pick: true, panel: "" });
+      this.say("Tap the painting to take the colour there.", 5000);
+    };
+    this.zoomIn = () => this.zoomBy(1.5);
+    this.zoomOut = () => this.zoomBy(1 / 1.5);
+    this.hover = () => this.ringAt(null);
+    // after a click with the mouse a button does not keep the keyboard, so the spacebar moves the picture
+    this.clicked = (e) => {
+      const b = document.activeElement as HTMLElement | null;
+      if (e.detail && b?.tagName === "BUTTON" && this.el.contains(b)) b.blur();
+    };
     this.setOp = (e) => this.setState({ opacity: +e.target.value });
     const cl = (v) => Math.max(0, Math.min(1, v)),
       grab = (e) => {
@@ -207,16 +244,25 @@ export default class Canvas extends Component<StudioProps, any> {
     this.oShare = open("share");
     this.tBrush = () => {
       this.tfEnd(true);
-      this.setState({ erase: false, move: false, panel: "" });
+      this.setState({ erase: false, move: false, pick: false, panel: "" });
     };
+    // a second tap on the eraser shows how strongly it erases
     this.tErase = () => {
+      const z = this.state;
+      if (z.erase && !z.move) return this.setState({ panel: z.panel === "erase" ? "" : "erase", pick: false });
       this.tfEnd(true);
-      this.setState({ erase: true, move: false, panel: "" });
+      this.setState({ erase: true, move: false, pick: false, panel: "" });
+      if (!this.toldErase) this.say("Tap the eraser again to set how strongly it erases.", 4000);
+      this.toldErase = true;
     };
     this.tMove = () => {
       if (this.state.move) return this.tfDone();
-      this.setState({ move: true, panel: "" });
-      if (this.tfBegin()) this.say("Drag to move. Pull a corner or an edge to resize, the round handle to turn. Two fingers also resize and turn.", 5000);
+      this.setState({ move: true, pick: false, panel: "" });
+      if (this.tfBegin())
+        this.say(
+          "Drag to move. Pull a corner or an edge to resize, the round handle to turn. Two fingers on the layer resize and turn it, next to it they zoom.",
+          6000,
+        );
     };
     this.tfDone = () => {
       this.tfEnd(true);
@@ -228,28 +274,104 @@ export default class Canvas extends Component<StudioProps, any> {
     };
     // undo first takes back changes that are not done yet
     const back = (a, b) => () => {
-      if (this.tfo && !tf.still(this.tfo.p, this.tfo.box)) return this.tfReset();
+      if (this.live) return;
+      if (this.tfo && !tf.same(this.tfo.p, this.tfo.p0)) return this.tfReset();
       this.tfEnd(false);
-      this.step(a, b);
-      if (this.state.move) this.tfBegin();
+      this.step(a, b, () => {
+        if (this.state.move) this.tfBegin();
+      });
     };
     this.undo = back(this.und, this.red);
     this.redo = back(this.red, this.und);
     this.key = (e) => {
-      if (!this.state.move || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-      if (e.key === "Escape") this.tfReset();
-      else if (e.key === "Enter") this.tfDone();
+      const z = this.state,
+        q = e.target as HTMLInputElement,
+        k = e.key.toLowerCase();
+      if (z.library || z.resume || /^(TEXTAREA|SELECT)$/.test(q.tagName) || (q.tagName === "INPUT" && q.type !== "range")) return;
+      if (e.ctrlKey || e.metaKey) {
+        const act =
+          k === "z"
+            ? e.shiftKey
+              ? this.redo
+              : this.undo
+            : k === "y"
+              ? this.redo
+              : { "+": this.zoomIn, "=": this.zoomIn, "-": this.zoomOut, "0": this.fitNow }[k];
+        if (!act) return;
+        e.preventDefault();
+        return act();
+      }
+      if (k === " " && q.tagName !== "BUTTON") {
+        e.preventDefault();
+        this.space = true;
+        this.ringAt(null);
+        this.stage.style.cursor = "grab";
+      } else if (k === "escape" && z.pick) this.setState({ pick: false });
+      else if (z.move && k === "escape") this.tfReset();
+      else if (z.move && k === "enter" && q.tagName !== "BUTTON") this.tfDone();
     };
-    this.insert = (name, c) => {
-      if (this.state.L.length > this.most) return this.say("That is the most layers this picture can have.");
-      this.dirtied = true;
+    this.keyUp = (e) => {
+      if (e.type === "keyup" && e.key !== " ") return;
+      if (this.space) this.stage.style.cursor = this.state.move ? "move" : "crosshair";
+      this.space = false;
+    };
+    /** a new layer above the chosen one; false when there is no room for it */
+    this.insert = (name, c, more = {}) => {
+      if (this.state.L.length > this.most) {
+        this.say("That is the most layers this picture can have.");
+        return false;
+      }
+      this.keepList();
       const id = this.nid++;
       this.C[id] = c;
       this.bump(id);
       const L = [...this.state.L],
         i = L.findIndex((l) => l.id === this.state.active);
-      L.splice(i + 1, 0, { id, name: name || this.props.t("Layer {n}", { n: id }), lock: false, eye: true });
+      L.splice(i + 1, 0, { id, name: name || this.props.t("Layer {n}", { n: id }), lock: false, eye: true, ...more });
       this.setState({ L, active: id });
+      return id;
+    };
+    this.copyLayer = () => {
+      this.tfEnd(true);
+      const l = this.cur(),
+        c = this.mk();
+      if (!this.own(l)) return;
+      c.getContext("2d")!.drawImage(this.C[l.id], 0, 0);
+      const id = this.insert(this.props.t("{name} (copy)", { name: l.name }), c, { op: l.op });
+      if (id && this.rec[l.id]) this.rec[id] = this.rec[l.id];
+    };
+    // the layer goes into the one below it, looking the same as before
+    this.mergeLayer = () => {
+      this.tfEnd(true);
+      const l = this.cur(),
+        i = this.state.L.indexOf(l),
+        under = this.state.L[i - 1];
+      if (!under) return;
+      for (const q of [l, under]) {
+        if (!q.eye) return this.say("“{name}” is hidden.", 2800, { name: q.name });
+        if (q.lock) return this.say("“{name}” is locked. Unlock it first.", 2800, { name: q.name });
+      }
+      if (!this.own(l) || !this.own(under)) return;
+      const c = this.mk(),
+        g = c.getContext("2d")!;
+      for (const q of [under, l]) {
+        g.globalAlpha = (q.op ?? 100) / 100;
+        g.drawImage(this.C[q.id], 0, 0);
+      }
+      this.keepList({
+        gone: { [l.id]: { c: this.C[l.id], rec: this.rec[l.id] } },
+        px: { id: under.id, c: this.C[under.id], rec: this.rec[under.id] },
+      });
+      delete this.C[l.id];
+      delete this.rec[l.id];
+      delete this.rec[under.id];
+      this.C[under.id] = c;
+      this.bump(under.id);
+      // the photo merged into another layer stays the photo: that one cannot be deleted
+      this.setState({
+        L: this.state.L.filter((q) => q !== l).map((q) => (q.id === under.id ? { ...q, op: 100, photo: q.photo || l.photo } : q)),
+        active: under.id,
+      });
     };
     this.addLayer = () => this.insert("", this.mk());
     // a photo becomes a new layer, in the middle, at most 70% of the painting; move it with the move tool
@@ -261,8 +383,9 @@ export default class Canvas extends Component<StudioProps, any> {
         g = c.getContext("2d")!;
       g.imageSmoothingQuality = "high";
       g.drawImage(m, (this.W - w) / 2, (this.H - h) / 2, w, h);
-      this.insert(name || this.props.t("Photo"), c);
+      if (!this.insert(name || this.props.t("Photo"), c)) return false;
       this.setState({ panel: "layers" });
+      return true;
     };
     this.addPhoto = (e) => {
       const f = e.target.files[0];
@@ -272,6 +395,10 @@ export default class Canvas extends Component<StudioProps, any> {
       m.onload = () => {
         URL.revokeObjectURL(u);
         place(m, "");
+      };
+      m.onerror = () => {
+        URL.revokeObjectURL(u);
+        this.say("This file cannot be opened as a photo. Try a JPG or PNG.", 6000);
       };
       m.src = u;
       e.target.value = "";
@@ -284,8 +411,7 @@ export default class Canvas extends Component<StudioProps, any> {
       this.say("One moment…", 30000);
       const m = new Image();
       m.onload = () => {
-        this.say("Added as a new layer.");
-        place(m, name);
+        if (place(m, name)) this.say("Added as a new layer.");
       };
       m.onerror = () => {
         if (m.src.endsWith(fallback)) return this.say("The photo could not be loaded. Reload the page.");
@@ -295,16 +421,24 @@ export default class Canvas extends Component<StudioProps, any> {
     };
     this.dropLayer = () => {
       const l = this.cur();
-      if (this.tfo?.id === l.id && !l.lock) this.tfEnd(false);
+      if (l.photo) return;
       if (l.lock) return this.say("Unlock this layer before deleting it.");
-      const L = this.state.L.filter((q) => q !== l);
-      this.setState({ L, active: L[L.length - 1].id });
+      this.tfEnd(false);
+      this.keepList({ gone: { [l.id]: { c: this.C[l.id], rec: this.rec[l.id] } } });
+      delete this.C[l.id];
+      delete this.rec[l.id];
+      delete this.pngs[l.id];
+      const i = this.state.L.indexOf(l),
+        L = this.state.L.filter((q) => q !== l);
+      this.setState({ L, active: L[Math.max(0, i - 1)].id });
+      this.say("Layer deleted. Undo brings it back.");
     };
     this.shift = (d) => {
       const L = [...this.state.L],
         i = L.findIndex((l) => l.id === this.state.active),
         j = i + d;
-      if (j < 1 || j >= L.length) return;
+      if (j < 0 || j >= L.length) return;
+      this.keepList();
       [L[i], L[j]] = [L[j], L[i]];
       this.setState({ L });
     };
@@ -316,8 +450,10 @@ export default class Canvas extends Component<StudioProps, any> {
       const l = this.cur();
       if (l.lock) return this.say("This layer is locked.");
       this.tfEnd(false);
-      this.keep(l.id);
+      if (!this.own(l)) return;
+      this.keep(l.id, null, true);
       this.C[l.id] = this.mk();
+      delete this.rec[l.id];
       if (this.state.move) this.tfBegin();
       this.paint();
       this.say("Layer cleared. Undo brings it back.");
@@ -332,6 +468,7 @@ export default class Canvas extends Component<StudioProps, any> {
           this.tfBegin();
         }
         this.paint();
+        const upTo = this.changes;
         // as sharp as a JPEG goes without growing much; a painting full of fine noise that becomes too large for Dropbox's pictures is made a little smaller
         const jpeg = (q) => new Promise<Blob>((ok, no) => this.cv.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", q));
         let blob = await jpeg(0.96);
@@ -339,10 +476,14 @@ export default class Canvas extends Component<StudioProps, any> {
         if ((await this.props.onSave(blob, how)) === "queued") {
           this.say("No internet. The painting waits on this device and goes to Dropbox as soon as there is a connection.", 8000);
         } else {
-          this.dirtied = false;
-          clearTimeout(this.st);
-          this.st = 0;
-          void dropDraft(this.props.draft);
+          // what was painted while it was being sent is not in the photo: then the painting on the device stays
+          if (this.changes === upTo && !this.live) {
+            this.dirtied = false;
+            clearTimeout(this.st);
+            this.st = 0;
+            await this.keeping;
+            if (!this.dirtied) void dropDraft(this.props.draft);
+          }
           this.say(how === "room" ? "Visitors now see this version. The original photo is kept." : "Saved as a new photo in Dropbox.");
         }
       } catch (e) {
@@ -354,11 +495,13 @@ export default class Canvas extends Component<StudioProps, any> {
     this.saveNew = send("new");
     // what is not in Dropbox yet stays on this device, so leaving loses nothing
     this.leave = async () => {
-      if (this.dirtied && this.st) await this.keepNow();
+      this.tfEnd(true);
+      if (this.dirtied && (this.st || this.keeping)) this.say("One moment…", 30000);
+      while (this.dirtied && (this.st || this.keeping)) await this.keepNow();
       if (!this.dirtied || this.keptOk || confirm(this.props.t("Your painting is not saved. Leave anyway?"))) this.props.onLeave();
     };
     this.guard = (e) => {
-      if (this.dirtied && (this.st || this.saving || !this.keptOk)) e.preventDefault();
+      if (this.dirtied && (this.st || this.keeping || !this.keptOk)) e.preventDefault();
     };
     this.hidden = () => {
       if (document.visibilityState === "hidden" && this.st) void this.keepNow();
@@ -375,25 +518,61 @@ export default class Canvas extends Component<StudioProps, any> {
     c.height = h || this.H;
     return c;
   }
+  /** makes sure a layer has pixels of its own; the photo layer gets them when it is first changed (the photo in Dropbox stays as it is) */
+  own(l) {
+    if (this.C[l.id]) return true;
+    if (!l.photo || !this.P) return false;
+    const c = this.mk();
+    c.getContext("2d")!.drawImage(this.P, 0, 0);
+    this.C[l.id] = c;
+    return true;
+  }
   /** starts moving the chosen layer; false when it cannot be moved */
   tfBegin() {
     this.tfo = null;
-    const l = this.cur();
+    const l = this.cur(),
+      whole = l.photo && !this.C[l.id];
     if (!l.eye) return (this.say("“{name}” is hidden.", 2800, { name: l.name }), this.frame(), false);
     if (l.lock && !l.photo) return (this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name }), this.frame(), false);
-    if (l.photo && !this.C[l.id]) {
-      if (!this.P) return false;
-      // from now on the photo layer is pixels too, so it can move and undo like the others; the photo in Dropbox stays as it is
-      const c = this.mk();
-      c.getContext("2d")!.drawImage(this.P, 0, 0);
-      this.C[l.id] = c;
+    if (!this.own(l)) return false;
+    const from = this.C[l.id],
+      was = this.rec[l.id];
+    let o;
+    if (was?.clean) o = { src: was.src, box: was.box, p: { ...was.p }, under: was.under };
+    else {
+      const inside = whole ? { cx: this.W / 2, cy: this.H / 2, w: this.W, h: this.H } : tf.bounds(from),
+        // painted on since it was moved: what lies past the edge comes along from before
+        box = was ? tf.around(inside, tf.corners(was.p, was.box)) : inside;
+      if (!box) return (this.say("This layer is empty."), this.frame(), false);
+      o = { src: from, box, p: { x: box.cx, y: box.cy, sx: 1, sy: 1, r: 0 }, under: was };
     }
-    const src = this.C[l.id],
-      box = l.photo ? { cx: this.W / 2, cy: this.H / 2, w: this.W, h: this.H } : tf.bounds(src);
-    if (!box) return (this.say("This layer is empty."), this.frame(), false);
-    this.tfo = { id: l.id, src, box, p: { x: box.cx, y: box.cy, sx: 1, sy: 1, r: 0 } };
+    this.tfo = { ...o, id: l.id, from, p0: { ...o.p } };
     this.paint();
     return true;
+  }
+  /** draws a layer where it is being moved to, with what lay past the edge before */
+  drawMoved(g, o) {
+    g.save();
+    g.transform(...tf.matrix(o.p, o.box));
+    if (o.under) {
+      g.save();
+      g.beginPath();
+      g.rect(-1e5, -1e5, 2e5, 2e5);
+      g.rect(1, 1, this.W - 2, this.H - 2);
+      g.clip("evenodd");
+      this.drawMoved(g, o.under);
+      g.restore();
+    }
+    g.drawImage(o.src, 0, 0);
+    g.restore();
+  }
+  /** the layer as it is after moving, as pixels */
+  baked(o) {
+    const c = this.mk(),
+      g = c.getContext("2d")!;
+    g.imageSmoothingQuality = "high";
+    this.drawMoved(g, o);
+    return c;
   }
   /** stops moving: apply puts the layer's pixels where they now are, otherwise it goes back */
   tfEnd(apply) {
@@ -401,14 +580,17 @@ export default class Canvas extends Component<StudioProps, any> {
     if (!o) return;
     this.tfo = null;
     this.grip = null;
-    if (apply && !tf.still(o.p, o.box) && this.C[o.id] === o.src) {
-      this.keep(o.id);
-      const c = this.mk(),
-        g = c.getContext("2d")!;
-      g.imageSmoothingQuality = "high";
-      g.setTransform(...tf.matrix(o.p, o.box));
-      g.drawImage(o.src, 0, 0);
-      this.C[o.id] = c;
+    if (apply && !tf.same(o.p, o.p0) && this.C[o.id] === o.from) {
+      this.keep(o.id, null, true);
+      this.C[o.id] = this.baked(o);
+      delete this.rec[o.id];
+      if (tf.corners(o.p, o.box).some(([x, y]) => x < -1 || y < -1 || x > this.W + 1 || y > this.H + 1)) {
+        // each of these holds a canvas: only the last few are kept
+        const cut = (q, n) => (q && n ? { ...q, under: cut(q.under, n - 1) } : undefined);
+        this.rec[o.id] = { src: o.src, box: o.box, p: o.p, under: cut(o.under, SMALL ? 1 : 3), clean: true, at: ++this.changes };
+        const ids = Object.keys(this.rec).sort((a, b) => this.rec[a].at - this.rec[b].at);
+        while (ids.length > (SMALL ? 2 : 6)) delete this.rec[ids.shift()!];
+      }
       this.setState({ tick: this.state.tick + 1 });
     }
     this.paint();
@@ -470,7 +652,8 @@ export default class Canvas extends Component<StudioProps, any> {
     const img = new Image();
     addEventListener("beforeunload", this.guard);
     document.addEventListener("visibilitychange", this.hidden);
-    this.ro = new ResizeObserver(() => this.fit());
+    this.stage = this.el.querySelector("[data-stage]");
+    this.ro = new ResizeObserver(() => this.resized());
     this.ro.observe(this.el);
     this.fit();
     const go = () => {
@@ -501,17 +684,34 @@ export default class Canvas extends Component<StudioProps, any> {
     });
     this.wheel = (e) => {
       e.preventDefault();
-      const q = this.sp(e);
-      this.zoom(Math.exp(-e.deltaY * 0.0015), q[0], q[1]);
+      const q = this.sp(e),
+        dy = e.deltaY * (e.deltaMode ? 33 : 1);
+      // two fingers on a trackpad come in as small turns of the wheel with Ctrl
+      this.zoom(Math.exp(e.ctrlKey ? -Math.max(-25, Math.min(25, dy)) * 0.01 : -dy * 0.0015), q[0], q[1]);
     };
-    this.el.querySelector("[data-stage]").addEventListener("wheel", this.wheel, { passive: false });
+    this.stage.addEventListener("wheel", this.wheel, { passive: false });
+    // Safari on a Mac has its own events for the trackpad; on an iPad the fingers themselves are followed
+    this.gesture = (e) => {
+      e.preventDefault();
+      if (this.ptr.size || navigator.maxTouchPoints > 1) return;
+      const q = this.sp(e);
+      if (e.type === "gesturechange") this.zoom(e.scale / this.gs, q[0], q[1]);
+      this.gs = e.scale;
+    };
+    for (const n of ["gesturestart", "gesturechange"]) this.stage.addEventListener(n, this.gesture, { passive: false });
     addEventListener("keydown", this.key);
+    addEventListener("keyup", this.keyUp);
+    addEventListener("blur", this.keyUp);
   }
   componentWillUnmount() {
     removeEventListener("beforeunload", this.guard);
     document.removeEventListener("visibilitychange", this.hidden);
+    // a layer still being moved is kept where it is now
     if (this.st) void this.keepNow();
     removeEventListener("keydown", this.key);
+    removeEventListener("keyup", this.keyUp);
+    removeEventListener("blur", this.keyUp);
+    clearTimeout(this.rt);
     this.ro.disconnect();
     clearTimeout(this.nt);
     cancelAnimationFrame(this.raf);
@@ -529,20 +729,43 @@ export default class Canvas extends Component<StudioProps, any> {
     // naming, hiding, locking, moving or deleting a layer is a change too
     if (s.L !== this.state.L && this.dirtied) this.later();
   }
-  fit() {
+  /** the size that fits between the two bars */
+  measure() {
     const w = this.el.clientWidth,
       h = this.el.clientHeight,
       bar = w < 760 ? 124 : 68;
     this.base = Math.min((w - 24) / this.W, (h - 64 - bar - 24) / this.H);
-    const s = this.base;
+    this.room = [w, h];
+    return bar;
+  }
+  fit() {
+    const bar = this.measure(),
+      s = this.base,
+      [w, h] = this.room;
     this.view = { s, x: (w - this.W * s) / 2, y: 64 + (h - 64 - bar - this.H * s) / 2 };
+    this.fitted = true;
+    this.place();
+  }
+  /** turning the tablet or resizing the window: who has zoomed in keeps that, with the same spot in the middle */
+  resized() {
+    if (!this.el) return;
+    if (this.fitted || !this.room) return this.fit();
+    const [w, h] = this.room;
+    this.measure();
+    this.view.x += (this.room[0] - w) / 2;
+    this.view.y += (this.room[1] - h) / 2;
     this.place();
   }
   place() {
     const v = this.view,
+      [w, h] = this.room,
       pct = Math.round((v.s / this.base) * 100);
+    // a piece of the painting always stays in view
+    v.x = Math.max(80 - this.W * v.s, Math.min(w - 80, v.x));
+    v.y = Math.max(140 - this.H * v.s, Math.min(h - 200, v.y));
     this.cv.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.s})`;
     this.frame();
+    if (this.ringP) this.ringAt(this.ringP);
     if (pct !== this.state.pct) this.setState({ pct });
   }
   zoom(k, x, y) {
@@ -551,7 +774,46 @@ export default class Canvas extends Component<StudioProps, any> {
     v.x = x - ((x - v.x) * s) / v.s;
     v.y = y - ((y - v.y) * s) / v.s;
     v.s = s;
+    this.fitted = false;
     this.place();
+  }
+  /** the buttons and keys zoom around the middle of the screen */
+  zoomBy(k) {
+    this.zoom(k, this.room[0] / 2, this.room[1] / 2);
+  }
+  panBy(x, y) {
+    this.view.x += x;
+    this.view.y += y;
+    this.fitted = false;
+    this.place();
+  }
+  /** the circle that shows how large the brush is; null hides it */
+  ringAt(q) {
+    const c = this.el?.querySelector("[data-ring]"),
+      z = this.state;
+    this.ringP = q;
+    if (!c) return;
+    c.style.display = q ? "block" : "none";
+    if (!q) return;
+    const d = Math.max(4, (z.erase ? z.eraseSize : z.size) * this.unit * this.view.s);
+    c.style.width = c.style.height = d + "px";
+    c.style.transform = `translate(${q[0] - d / 2}px,${q[1] - d / 2}px)`;
+  }
+  /** while the size slider moves, the circle shows in the middle for a moment */
+  showRing() {
+    clearTimeout(this.rt);
+    this.ringAt([this.room[0] / 2, this.room[1] / 2]);
+    this.rt = setTimeout(() => this.ringAt(null), 900);
+  }
+  /** takes the colour of the painting under the pointer, as it is seen with all layers */
+  pickAt(e) {
+    const [x, y] = this.xy(e);
+    if (x < 0 || y < 0 || x >= this.W || y >= this.H) return;
+    // read from a canvas of one pixel, so the browser keeps the large one fast
+    this.one ||= this.mk(1, 1);
+    const g = this.one.getContext("2d", { willReadFrequently: true });
+    g.drawImage(this.cv, Math.floor(x), Math.floor(y), 1, 1, 0, 0, 1, 1);
+    this.setState(this.toHsv([...g.getImageData(0, 0, 1, 1).data].slice(0, 3)));
   }
   sp(e) {
     const r = this.el.getBoundingClientRect();
@@ -562,36 +824,85 @@ export default class Canvas extends Component<StudioProps, any> {
       v = this.view;
     return [(q[0] - v.x) / v.s, (q[1] - v.y) / v.s];
   }
+  /** stops a stroke halfway, without a trace */
+  dropLive() {
+    if (!this.live) return;
+    this.live = null;
+    this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
+    this.paint();
+  }
   onDown(e) {
+    if (e.pointerType === "mouse" && e.button === 2) return;
+    // a hand resting on the screen while the pencil draws does nothing. (A pencil that was silent for long has left without saying so.)
+    if (e.pointerType === "touch" && this.penId != null && performance.now() - this.penAt < 3000) return;
+    if (e.pointerType === "pen") {
+      this.penId = e.pointerId;
+      this.penAt = performance.now();
+      if (this.ptr.size) {
+        this.ptr.clear();
+        this.pan = this.pin = null;
+        this.picking = false;
+        this.dropLive();
+        if (this.tfo && this.grip) this.tfo.p = this.grip.p0;
+        this.grip = null;
+      }
+    }
     this.ptr.set(e.pointerId, this.sp(e));
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch (x) {
       /* synthetic pointer */
     }
-    if (this.state.move) return this.moveDown(e);
+    const z = this.state;
+    if (this.ptr.size === 1) {
+      if (this.space || (e.pointerType === "mouse" && e.button === 1)) {
+        e.preventDefault();
+        this.pan = this.sp(e);
+        this.ringAt(null);
+        return;
+      }
+      if (z.pick || (e.altKey && !z.move && !z.panel)) {
+        this.picking = true;
+        if (!z.pick) this.setState({ prev: { h: z.h, s: z.s, v: z.v, a: z.opacity } });
+        return this.pickAt(e);
+      }
+    } else this.picking = false;
+    if (z.move) return this.moveDown(e);
     if (this.ptr.size === 2) {
-      this.live = null;
-      this.buf.getContext("2d").clearRect(0, 0, this.W, this.H);
-      this.paint();
+      this.pan = null;
+      this.dropLive();
       this.pin = this.pinch();
       return;
     } // two fingers: move and zoom
     if (this.ptr.size > 2) return;
-    if (this.state.panel) {
+    if (z.panel) {
       this.setState({ panel: "" });
       return;
     }
-    if (this.state.pen && e.pointerType === "touch") {
+    if (z.pen && e.pointerType === "touch") {
       this.pan = this.sp(e);
       return;
     }
     const l = this.cur();
     if (l.lock) return this.say("“{name}” is locked. Pick another layer or unlock it.", 2800, { name: l.name });
     if (!l.eye) return this.say("“{name}” is hidden.", 2800, { name: l.name });
+    if (!this.own(l)) return;
     const q = this.xy(e),
-      pr = this.force(e);
-    this.live = { p: q, run: 0, b: this.state.brush, r: (this.state.size / 2) * this.unit, c: this.rgb(), pr, pts: [{ x: q[0], y: q[1], pr }] };
+      pr = this.force(e),
+      size = z.erase ? z.eraseSize : z.size;
+    this.live = {
+      id: e.pointerId,
+      layer: l.id,
+      erase: z.erase,
+      op: z.erase ? z.eraseOpacity : z.opacity,
+      p: q,
+      run: 0,
+      b: z.erase ? z.eraseBrush : z.brush,
+      r: (size / 2) * this.unit,
+      c: this.rgb(),
+      pr,
+      pts: [{ x: q[0], y: q[1], pr }],
+    };
     this.seg(this.buf.getContext("2d"), this.live, q, [q[0] + 0.1, q[1]]);
     this.dirty(this.grow(q, q));
   }
@@ -607,12 +918,19 @@ export default class Canvas extends Component<StudioProps, any> {
       this.ptr.delete(e.pointerId);
       return this.setState({ panel: "" });
     }
-    if (!this.tfo && !this.tfBegin()) return;
-    const o = this.tfo;
     if (this.ptr.size === 2) {
-      const [a, b] = [...this.ptr.values()].map((q) => this.cxy(q));
+      const [a, b] = [...this.ptr.values()].map((q) => this.cxy(q)),
+        o = this.tfo;
+      // two fingers next to the layer zoom; what the first one moved by accident goes back
+      if (!o || !tf.inside(o.p, o.box, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) {
+        const k = this.grip;
+        if (o && k && Math.hypot(o.p.x - k.p0.x, o.p.y - k.p0.y) * this.view.s < 12) o.p = k.p0;
+        this.grip = null;
+        this.pin = this.pinch();
+        return this.dirty();
+      }
       this.grip = { two: true, p0: { ...o.p }, a, b };
-    } else if (this.ptr.size === 1) this.grip = { g: this.gripFor(e), p0: { ...o.p }, q0: this.xy(e) };
+    } else if (this.ptr.size === 1 && (this.tfo || this.tfBegin())) this.grip = { g: this.gripFor(e), p0: { ...this.tfo.p }, q0: this.xy(e) };
   }
   /** a point on the stage, in canvas pixels */
   cxy(q) {
@@ -631,7 +949,6 @@ export default class Canvas extends Component<StudioProps, any> {
       }
       return;
     }
-    this.ptr.set(e.pointerId, this.sp(e));
     const k = this.grip;
     if (!o || !k) return;
     if (k.two && this.ptr.size === 2) {
@@ -641,37 +958,43 @@ export default class Canvas extends Component<StudioProps, any> {
     this.dirty();
   }
   moveUp(e) {
-    this.ptr.delete(e.pointerId);
     const o = this.tfo;
     // from two fingers to one: the one left goes on moving, without a jump
-    if (o && this.ptr.size === 1) {
+    if (o && this.ptr.size === 1 && this.grip?.two) {
       const q = this.cxy([...this.ptr.values()][0]);
       this.grip = { g: { kind: "move", ix: 0, iy: 0 }, p0: { ...o.p }, q0: q };
     } else if (!this.ptr.size) this.grip = null;
-    if (o && !this.ptr.size && !tf.still(o.p, o.box)) this.dirtied = true;
+    if (o && !this.ptr.size && !tf.same(o.p, o.p0)) this.touch();
   }
   onMove(e) {
-    if (this.state.move) return this.moveMove(e);
-    if (!this.ptr.has(e.pointerId)) return;
+    const z = this.state;
+    if (e.pointerId === this.penId) this.penAt = performance.now();
+    if (e.pointerType !== "touch") {
+      clearTimeout(this.rt);
+      this.ringAt(z.move || z.pick || this.space || this.pan ? null : this.sp(e));
+    }
+    if (!this.ptr.has(e.pointerId)) {
+      if (z.move && !this.space) this.moveMove(e);
+      return;
+    }
     this.ptr.set(e.pointerId, this.sp(e));
+    if (this.picking) return this.pickAt(e);
     if (this.ptr.size === 2 && this.pin) {
       const n = this.pinch(),
         o = this.pin;
-      this.view.x += n[1] - o[1];
-      this.view.y += n[2] - o[2];
+      this.panBy(n[1] - o[1], n[2] - o[2]);
       this.zoom(n[0] / o[0], n[1], n[2]);
       this.pin = n;
       return;
     }
     if (this.pan) {
       const q = this.sp(e);
-      this.view.x += q[0] - this.pan[0];
-      this.view.y += q[1] - this.pan[1];
+      this.panBy(q[0] - this.pan[0], q[1] - this.pan[1]);
       this.pan = q;
-      this.place();
       return;
     }
-    if (!this.live) return;
+    if (z.move) return this.moveMove(e);
+    if (this.live?.id !== e.pointerId) return;
     // every point the pen gave since the last frame (an Apple Pencil gives 240 a second), not just the last one
     const ev = e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
     let bb: Box4 | null = null;
@@ -691,21 +1014,31 @@ export default class Canvas extends Component<StudioProps, any> {
     if (bb) this.dirty(bb);
   }
   onUp(e) {
-    if (this.state.move) return this.moveUp(e);
-    this.ptr.delete(e.pointerId);
+    if (e.pointerId === this.penId) this.penId = null;
+    // a hand that was ignored
+    if (!this.ptr.delete(e.pointerId)) return;
     this.pan = null;
     if (this.ptr.size < 2) this.pin = null;
-    if (!this.live) return;
+    if (this.picking) {
+      this.picking = false;
+      // with the colour comes the brush
+      return this.setState({ pick: false, ...(this.state.pick && !this.state.move ? { erase: false } : {}) });
+    }
+    if (this.state.move) return this.moveUp(e);
+    if (this.live?.id !== e.pointerId) return;
     // the last piece of the curve, up to where the pen left
     const pts = this.live.pts,
       n = pts.length;
     if (n >= 2) this.curve(pts[Math.max(0, n - 3)], pts[n - 2], pts[n - 1], pts[n - 1]);
-    const id = this.state.active,
-      r = this.box(this.live.bb);
+    const st = this.live,
+      id = st.layer,
+      r = this.box(st.bb);
     this.live = null;
     if (r) {
-      this.keep(id, r);
-      this.blend(this.C[id].getContext("2d"), r);
+      if (this.C[id]) {
+        this.keep(id, r);
+        this.blend(this.C[id].getContext("2d"), st, r);
+      }
       this.buf.getContext("2d").clearRect(r[0], r[1], r[2], r[3]);
     }
     this.setState({ tick: this.state.tick + 1 });
@@ -770,45 +1103,89 @@ export default class Canvas extends Component<StudioProps, any> {
       h = Math.min(this.H, Math.ceil(bb[3])) - y;
     return w > 0 && h > 0 ? [x, y, w, h] : null;
   }
-  /** before a change: what undo needs to bring it back. With r only that part of the layer, else all of it */
-  keep(id, r?) {
-    const c = r ? this.mk(r[2], r[3]) : this.mk();
-    c.getContext("2d")!.drawImage(this.C[id], r ? -r[0] : 0, r ? -r[1] : 0);
-    this.und.push({ id, r: r || null, c });
-    // the oldest steps go when they take too much memory
-    let bytes = this.und.reduce((n, u) => n + u.c.width * u.c.height * 4, 0);
-    while (this.und.length > 1 && (bytes > UNDO || this.und.length > 40)) {
-      const o = this.und.shift();
-      bytes -= o.c.width * o.c.height * 4;
+  /** before a change: what undo needs to bring it back. With r only that part of the layer, else all of it; swap when the canvas itself is replaced */
+  keep(id, r?, swap?) {
+    let c = this.C[id];
+    if (!swap) {
+      c = r ? this.mk(r[2], r[3]) : this.mk();
+      c.getContext("2d")!.drawImage(this.C[id], r ? -r[0] : 0, r ? -r[1] : 0);
     }
-    this.dirtied = true;
-    this.red.length = 0;
+    this.und.push({ id, r: r || null, c, rec: this.rec[id] });
+    // painted on: what lies past the edge still counts, the rest of what was kept does not
+    if (r && this.rec[id]) this.rec[id] = { ...this.rec[id], clean: false };
+    this.trim();
     this.bump(id);
   }
-  step(a, b) {
+  /** before layers are added, deleted, put in another order or made see-through. gone: pixels of layers that go; px: a layer whose pixels change along */
+  keepList(more = {}) {
+    this.opOf = null;
+    this.und.push({ L: this.state.L, active: this.state.active, gone: {}, ...more });
+    this.trim();
+    this.touch();
+  }
+  /** a new change: nothing to redo any more, and the oldest steps go when they take too much memory */
+  trim() {
+    const size = (u) => [u.c, u.px?.c, ...Object.values(u.gone || {}).map((q: any) => q.c)].reduce((n, c) => n + (c ? c.width * c.height * 4 : 0), 0);
+    let bytes = this.und.reduce((n, u) => n + size(u), 0);
+    while (this.und.length > 1 && (bytes > UNDO || this.und.length > 40)) bytes -= size(this.und.shift());
+    this.red.length = 0;
+  }
+  step(a, b, done) {
     const u = a.pop();
-    if (!u) return;
-    const l = this.state.L.find((q) => q.id === u.id);
-    if (l && !u.r) {
-      b.push({ id: u.id, r: null, c: this.C[u.id] });
-      this.C[u.id] = u.c;
-    } else if (l) {
+    if (!u) return done();
+    this.opOf = null;
+    const put = (id, q) => {
+      this.C[id] = q.c;
+      if (q.rec) this.rec[id] = q.rec;
+      else delete this.rec[id];
+      this.bump(id);
+    };
+    if (u.L) {
+      const had = this.state.L,
+        now: any = { L: had, active: this.state.active, gone: {} };
+      for (const l of had)
+        if (!u.L.some((q) => q.id === l.id)) {
+          now.gone[l.id] = { c: this.C[l.id], rec: this.rec[l.id] };
+          delete this.C[l.id];
+          delete this.rec[l.id];
+        }
+      for (const id in u.gone) put(id, u.gone[id]);
+      if (u.px) {
+        now.px = { id: u.px.id, c: this.C[u.px.id], rec: this.rec[u.px.id] };
+        put(u.px.id, u.px);
+      }
+      b.push(now);
+      this.touch();
+      // hiding and locking are no steps, so they stay as they are now
+      const L = u.L.map((l) => {
+        const q = had.find((x) => x.id === l.id);
+        return q ? { ...l, eye: q.eye, lock: q.lock } : l;
+      });
+      return this.setState({ L, active: u.active }, () => {
+        this.paint();
+        done();
+      });
+    }
+    const was = { id: u.id, r: u.r, c: this.C[u.id], rec: this.rec[u.id] };
+    if (!u.r) put(u.id, u);
+    else {
       const [x, y, w, h] = u.r,
-        now = this.mk(w, h);
-      now.getContext("2d")!.drawImage(this.C[u.id], -x, -y);
-      b.push({ id: u.id, r: u.r, c: now });
-      const g = this.C[u.id].getContext("2d");
+        g = this.C[u.id].getContext("2d");
+      was.c = this.mk(w, h);
+      was.c.getContext("2d")!.drawImage(this.C[u.id], -x, -y);
       g.clearRect(x, y, w, h);
       g.drawImage(u.c, x, y);
+      put(u.id, { c: this.C[u.id], rec: u.rec });
     }
-    if (l) this.bump(u.id);
+    b.push(was);
     this.forceUpdate();
     this.paint();
+    done();
   }
-  blend(g, r?) {
+  blend(g, st, r?) {
     g.save();
-    g.globalAlpha = this.state.opacity / 100;
-    g.globalCompositeOperation = this.state.erase ? "destination-out" : "source-over";
+    g.globalAlpha = st.op / 100;
+    g.globalCompositeOperation = st.erase ? "destination-out" : "source-over";
     if (r) g.drawImage(this.buf, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]);
     else g.drawImage(this.buf, 0, 0);
     g.restore();
@@ -834,6 +1211,12 @@ export default class Canvas extends Component<StudioProps, any> {
   /** a layer changed: it is written to the device a little later */
   bump(id) {
     this.ver[id] = (this.ver[id] || 0) + 1;
+    this.touch();
+  }
+  /** something changed that is not in Dropbox yet */
+  touch() {
+    this.dirtied = true;
+    this.changes++;
     this.later();
   }
   later() {
@@ -841,21 +1224,33 @@ export default class Canvas extends Component<StudioProps, any> {
     this.st = setTimeout(() => void this.keepNow(), 2500);
   }
   /** writes the layers that changed, as PNG, with everything needed to go on later */
-  async keepNow() {
+  keepNow(): Promise<void> {
     clearTimeout(this.st);
     this.st = 0;
-    if (this.saving) return void (this.again = true);
-    this.saving = true;
+    if (this.keeping) {
+      this.again = true;
+      return this.keeping;
+    }
+    return (this.keeping = this.write().finally(() => {
+      this.keeping = null;
+      if (this.again && this.dirtied) this.later();
+      this.again = false;
+    }));
+  }
+  async write() {
     try {
       const layers: DraftLayer[] = [];
       for (const l of this.state.L) {
-        const c = this.C[l.id],
-          v = this.ver[l.id] || 0;
+        const o = this.tfo?.id === l.id && !tf.same(this.tfo.p, this.tfo.p0) ? this.tfo : null,
+          ver = this.ver[l.id] || 0,
+          // a layer being moved is kept where it is now
+          v = o ? ver + JSON.stringify(o.p) : ver,
+          c = o && this.kept[l.id] !== v ? this.baked(o) : this.C[l.id];
         if (c && (this.kept[l.id] !== v || !this.pngs[l.id])) {
           this.pngs[l.id] = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("png"))), "image/png"));
           this.kept[l.id] = v;
         }
-        layers.push({ id: l.id, name: l.name, lock: l.lock, eye: l.eye, photo: l.photo, png: c ? this.pngs[l.id] : undefined });
+        layers.push({ id: l.id, name: l.name, lock: l.lock, eye: l.eye, op: l.op, photo: l.photo, png: c ? this.pngs[l.id] : undefined });
       }
       const z = this.state;
       await putDraft({
@@ -866,7 +1261,19 @@ export default class Canvas extends Component<StudioProps, any> {
         layers,
         active: z.active,
         nid: this.nid,
-        tools: { brush: z.brush, size: z.size, opacity: z.opacity, h: z.h, s: z.s, v: z.v, wells: z.wells, prev: z.prev },
+        tools: {
+          brush: z.brush,
+          size: z.size,
+          opacity: z.opacity,
+          h: z.h,
+          s: z.s,
+          v: z.v,
+          wells: z.wells,
+          prev: z.prev,
+          eraseBrush: z.eraseBrush,
+          eraseSize: z.eraseSize,
+          eraseOpacity: z.eraseOpacity,
+        },
         at: Date.now(),
       });
       this.keptOk = true;
@@ -874,12 +1281,6 @@ export default class Canvas extends Component<StudioProps, any> {
     } catch {
       // private browsing, or the device is full: then leaving asks first, as before
       this.keptOk = false;
-    } finally {
-      this.saving = false;
-      if (this.again) {
-        this.again = false;
-        this.later();
-      }
     }
   }
   /** goes on with a painting kept on this device */
@@ -899,6 +1300,7 @@ export default class Canvas extends Component<StudioProps, any> {
         this.kept[l.id] = this.ver[l.id] = 0;
       }
       this.C = C;
+      this.rec = {};
       this.nid = d.nid;
       this.und.length = this.red.length = 0;
       this.dirtied = true;
@@ -1111,22 +1513,19 @@ export default class Canvas extends Component<StudioProps, any> {
     this.state.L.forEach((l) => {
       if (!l.eye) return;
       const o = this.tfo;
-      if (o && o.id === l.id) {
-        g.save();
-        g.setTransform(...tf.matrix(o.p, o.box));
-        g.drawImage(o.src, 0, 0);
-        g.restore();
-        return;
-      }
+      g.globalAlpha = (l.op ?? 100) / 100;
+      if (o && o.id === l.id) return this.drawMoved(g, o);
       if (l.photo && !this.C[l.id]) {
         if (this.P) put(g, this.P);
         return;
       }
-      if (this.live && l.id === this.state.active) {
+      // a layer that was just deleted
+      if (!this.C[l.id]) return;
+      if (this.live && l.id === this.live.layer) {
         const t = this.tmp.getContext("2d");
         t.clearRect(x, y, w, h);
         put(t, this.C[l.id]);
-        this.blend(t, r);
+        this.blend(t, this.live, r);
         put(g, this.tmp);
       } else put(g, this.C[l.id]);
     });
@@ -1222,6 +1621,14 @@ export default class Canvas extends Component<StudioProps, any> {
       tfDone: this.tfDone,
       tfReset: this.tfReset,
       moving: s.move,
+      picking: s.pick,
+      erasing: s.erase,
+      pErase: s.panel === "erase",
+      eraseOpacity: s.eraseOpacity,
+      eraseName: this.props.t(this.B[s.eraseBrush]),
+      layerOp: this.cur().op ?? 100,
+      canRaise: s.L.indexOf(this.cur()) < s.L.length - 1,
+      canLower: s.L.indexOf(this.cur()) > 0,
       brushOn: !s.erase && !s.move ? "true" : "false",
       eraseOn: s.erase && !s.move ? "true" : "false",
       moveOn: s.move ? "true" : "false",
@@ -1241,12 +1648,12 @@ export default class Canvas extends Component<StudioProps, any> {
       penLabel: s.pen ? this.props.t("Paint with pencil only: on") : this.props.t("Paint with pencil only: off"),
       save: this.save,
       saveNew: this.saveNew,
-      size: s.size,
+      size: s.erase ? s.eraseSize : s.size,
       setSize: this.setSize,
       sizeThumb: {
         position: "absolute",
         top: "10px",
-        left: `calc(${(s.size - 1) / 299} * (100% - 52px))`,
+        left: `calc(${((s.erase ? s.eraseSize : s.size) - 1) / 299} * (100% - 52px))`,
         width: "52px",
         height: "27px",
         boxSizing: "border-box",
@@ -1350,18 +1757,18 @@ export default class Canvas extends Component<StudioProps, any> {
       anyWell: s.wells.some(Boolean),
       strokes: this.B.map((name, i) => ({
         name: this.props.t(name),
-        on: i === s.brush ? "true" : "false",
-        pick: () => this.setState({ brush: i, panel: "" }),
+        on: i === (s.erase ? s.eraseBrush : s.brush) ? "true" : "false",
+        pick: () => this.setState({ [s.erase ? "eraseBrush" : "brush"]: i, panel: "" }),
         style: {
           padding: 0,
           border: 0,
           borderRadius: "7px",
           overflow: "hidden",
-          background: i === s.brush ? "#fff" : "#eceded",
+          background: i === (s.erase ? s.eraseBrush : s.brush) ? "#fff" : "#eceded",
           color: "#20242c",
           fontWeight: 600,
           textAlign: "center",
-          boxShadow: i === s.brush ? "0 0 0 4px #2f6fe0" : "inset 0 0 0 1px #c9ccd1",
+          boxShadow: i === (s.erase ? s.eraseBrush : s.brush) ? "0 0 0 4px #2f6fe0" : "inset 0 0 0 1px #c9ccd1",
         },
       })),
       addLayer: this.addLayer,
@@ -1370,7 +1777,10 @@ export default class Canvas extends Component<StudioProps, any> {
       lower: this.lower,
       canDrop: !this.cur().photo,
       layers: [...s.L].reverse().map((l) => {
-        const set = (o) => this.setState({ L: s.L.map((q) => (q.id === l.id ? { ...q, ...o } : q)) }),
+        const set = (o) => {
+            this.touch();
+            this.setState({ L: this.state.L.map((q) => (q.id === l.id ? { ...q, ...o } : q)) });
+          },
           on = l.id === s.active;
         return {
           id: l.id,
@@ -1378,7 +1788,10 @@ export default class Canvas extends Component<StudioProps, any> {
           on: on ? "true" : "false",
           pick: () => this.setState({ active: l.id }),
           toggleEye: () => set({ eye: !l.eye }),
-          toggleLock: () => (l.photo ? this.say("The original photo always stays locked.") : set({ lock: !l.lock })),
+          toggleLock: () => {
+            if (l.photo && l.lock) this.say("You can now paint and erase on the photo. The original in Dropbox never changes.", 5000);
+            set({ lock: !l.lock });
+          },
           eyeLabel: l.eye ? this.props.t("Hide layer") : this.props.t("Show layer"),
           lockLabel: l.lock ? this.props.t("Unlock layer") : this.props.t("Lock layer"),
           eyeOp: l.eye ? "1" : ".4",
@@ -1409,10 +1822,34 @@ export default class Canvas extends Component<StudioProps, any> {
         font: "inherit",
         fontWeight: 700,
         boxShadow: "0 2px 10px rgba(0,0,0,.45)",
-      });
+      }),
+      flat = (can: boolean): any => ({
+        minHeight: "48px",
+        padding: "0",
+        border: "0",
+        borderRadius: "7px",
+        background: "#e3e5e8",
+        color: "#20242c",
+        fontWeight: "600",
+        textAlign: "center",
+        opacity: can ? 1 : 0.4,
+      }),
+      round: any = {
+        width: "44px",
+        height: "44px",
+        border: "0",
+        borderRadius: "22px",
+        padding: "0",
+        background: "transparent",
+        color: "#fff",
+        fontSize: "24px",
+        fontWeight: 700,
+        lineHeight: 1,
+      };
     return (
       <div
         ref={v.setRoot}
+        onClick={this.clicked}
         style={{
           position: "fixed",
           inset: "0",
@@ -1429,7 +1866,8 @@ export default class Canvas extends Component<StudioProps, any> {
           onPointerMove={v.move}
           onPointerUp={v.up}
           onPointerCancel={v.up}
-          style={{ position: "absolute", inset: "0", overflow: "hidden", touchAction: "none", cursor: v.moving ? "move" : "crosshair" }}
+          onPointerLeave={this.hover}
+          style={{ position: "absolute", inset: "0", overflow: "hidden", touchAction: "none", cursor: v.moving && !v.picking ? "move" : "crosshair" }}
         >
           <canvas data-cv="1" style={{ position: "absolute", left: "0", top: "0", transformOrigin: "0 0", boxShadow: "0 0 0 1px #14181a" }} />
           <svg
@@ -1437,8 +1875,51 @@ export default class Canvas extends Component<StudioProps, any> {
             aria-hidden="true"
             style={{ position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", overflow: "visible" }}
           />
+          <span
+            data-ring="1"
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: "0",
+              top: "0",
+              display: "none",
+              boxSizing: "border-box",
+              borderRadius: "50%",
+              border: "1.5px solid #fff",
+              boxShadow: "0 0 0 1px rgba(0,0,0,.7), inset 0 0 0 1px rgba(0,0,0,.35)",
+              pointerEvents: "none",
+            }}
+          />
         </div>
-        {v.moving && (
+        <div
+          role="group"
+          aria-label={t("Zoom")}
+          style={{
+            position: "absolute",
+            left: "12px",
+            top: "74px",
+            display: "flex",
+            alignItems: "center",
+            borderRadius: "22px",
+            background: "rgba(12,18,32,.6)",
+          }}
+        >
+          <button onClick={this.zoomOut} aria-label={t("Zoom out")} style={round}>
+            −
+          </button>
+          <button
+            onClick={v.fitNow}
+            title={t("Fit the picture to the screen")}
+            aria-label={t("{n}%, fit the picture to the screen", { n: v.zoomPct })}
+            style={{ ...round, width: "56px", fontSize: "16px" }}
+          >
+            {v.zoomPct}%
+          </button>
+          <button onClick={this.zoomIn} aria-label={t("Zoom in")} style={round}>
+            +
+          </button>
+        </div>
+        {v.moving && !this.state.panel && (
           <div
             style={{
               position: "absolute",
@@ -1518,9 +1999,6 @@ export default class Canvas extends Component<StudioProps, any> {
             }}
           >
             {v.title}
-            {" @ "}
-            {v.zoomPct}
-            {"%"}
           </h1>
           <div style={{ justifySelf: "end", display: "flex", gap: "4px" }}>
             <button
@@ -1643,7 +2121,7 @@ export default class Canvas extends Component<StudioProps, any> {
               <path d="M10 17c-4 0-3 5-7 6c4 3 11 1 10-3Z" fill="currentColor" strokeWidth="1" />
             </svg>
           </button>
-          <button onClick={v.tErase} aria-label={t("Eraser")} aria-pressed={v.eraseOn} style={v.eraseBox}>
+          <button onClick={v.tErase} aria-label={t("Eraser")} aria-expanded={v.pErase} aria-pressed={v.eraseOn} style={v.eraseBox}>
             <svg
               aria-hidden="true"
               width="28"
@@ -1738,7 +2216,7 @@ export default class Canvas extends Component<StudioProps, any> {
             </span>
             <input
               id="sz"
-              aria-label={t("Brush size")}
+              aria-label={v.erasing ? t("Eraser size") : t("Brush size")}
               type="range"
               min="1"
               max="300"
@@ -1956,6 +2434,43 @@ export default class Canvas extends Component<StudioProps, any> {
                   <span aria-hidden="true" style={{ position: "absolute", inset: "40px", borderRadius: "50%", background: "#f6f6f4" }} />
                   <span aria-hidden="true" style={v.hueDot} />
                   <button
+                    onClick={this.tPick}
+                    onPointerDown={v.stop}
+                    onKeyDown={v.stop}
+                    aria-label={t("Take a colour from the painting")}
+                    title={t("Take a colour from the painting")}
+                    style={{
+                      position: "absolute",
+                      left: "-6px",
+                      top: "-6px",
+                      width: "46px",
+                      height: "46px",
+                      padding: "0",
+                      display: "grid",
+                      placeItems: "center",
+                      border: "0",
+                      borderRadius: "50%",
+                      background: "#1b2440",
+                      color: "#fff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12.500 8.500L4 17v3h3l8.500-8.500" />
+                      <path d="M11 7l6 6M14 8l3.500-3.500a2 2 0 0 1 3 3L17 11Z" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button
                     onClick={v.usePrev}
                     onPointerDown={v.stop}
                     aria-label={t("Back to the previous colour")}
@@ -2081,6 +2596,39 @@ export default class Canvas extends Component<StudioProps, any> {
               </div>
             </section>
           </>
+        )}
+        {v.pErase && (
+          <section
+            className="studio-pop"
+            aria-label={t("Eraser")}
+            style={{
+              position: "absolute",
+              left: "12px",
+              bottom: "calc(var(--bar) + 16px)",
+              width: "360px",
+              background: "#f6f6f4",
+              color: "#20242c",
+              border: "6px solid #1b2440",
+              borderRadius: "10px",
+              boxShadow: "0 10px 30px rgba(0,0,0,.5)",
+              padding: "14px 18px",
+              boxSizing: "border-box",
+            }}
+          >
+            <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", fontWeight: "600" }}>
+              {t("Strength")}
+              <input
+                type="range"
+                min="5"
+                max="100"
+                value={v.eraseOpacity}
+                onChange={this.setEraseOp}
+                style={{ flex: "1", minWidth: "0", height: "44px", margin: "0", padding: "0", accentColor: "#2f6fe0" }}
+              />
+              <span style={{ width: "48px", textAlign: "right" }}>{v.eraseOpacity}%</span>
+            </label>
+            <p style={{ margin: "4px 0 0" }}>{t("The squiggle in the bar chooses the shape of the eraser: {name}.", { name: v.eraseName })}</p>
+          </section>
         )}
         {v.pStroke && (
           <>
@@ -2241,60 +2789,40 @@ export default class Canvas extends Component<StudioProps, any> {
                     </div>
                   </Fragment>
                 ))}
-                {v.canDrop && (
-                  <>
-                    <div style={{ display: "flex", gap: "7px" }}>
-                      <button
-                        onClick={v.raise}
-                        style={{
-                          minHeight: "48px",
-                          width: "100%",
-                          padding: "0",
-                          border: "0",
-                          borderRadius: "7px",
-                          background: "#e3e5e8",
-                          color: "#20242c",
-                          fontWeight: "600",
-                          textAlign: "center",
-                        }}
-                      >
-                        {t("Up")}
-                      </button>
-                      <button
-                        onClick={v.lower}
-                        style={{
-                          minHeight: "48px",
-                          width: "100%",
-                          padding: "0",
-                          border: "0",
-                          borderRadius: "7px",
-                          background: "#e3e5e8",
-                          color: "#20242c",
-                          fontWeight: "600",
-                          textAlign: "center",
-                        }}
-                      >
-                        {t("Down")}
-                      </button>
-                      <button
-                        onClick={v.dropLayer}
-                        style={{
-                          minHeight: "48px",
-                          width: "100%",
-                          padding: "0",
-                          border: "0",
-                          borderRadius: "7px",
-                          background: "#e3e5e8",
-                          color: "#a8200e",
-                          fontWeight: "600",
-                          textAlign: "center",
-                        }}
-                      >
-                        {t("Delete")}
-                      </button>
-                    </div>
-                  </>
-                )}
+                <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", minHeight: "44px", fontWeight: "600" }}>
+                  {t("Opacity")}
+                  <input
+                    aria-label={t("Opacity of this layer")}
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={v.layerOp}
+                    onChange={this.setLayerOp}
+                    onPointerUp={this.layerOpDone}
+                    onKeyUp={this.layerOpDone}
+                    style={{ flex: "1", minWidth: "0", height: "44px", margin: "0", padding: "0", accentColor: "#2f6fe0" }}
+                  />
+                  <span style={{ width: "44px", textAlign: "right" }}>{v.layerOp}%</span>
+                </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "7px" }}>
+                  <button onClick={v.raise} disabled={!v.canRaise} style={flat(v.canRaise)}>
+                    {t("Up")}
+                  </button>
+                  <button onClick={v.lower} disabled={!v.canLower} style={flat(v.canLower)}>
+                    {t("Down")}
+                  </button>
+                  <button onClick={this.copyLayer} style={flat(true)}>
+                    {t("Duplicate")}
+                  </button>
+                  <button onClick={this.mergeLayer} disabled={!v.canLower} style={flat(v.canLower)}>
+                    {t("Merge down")}
+                  </button>
+                  {v.canDrop && (
+                    <button onClick={v.dropLayer} style={{ ...flat(true), gridColumn: "1 / -1", color: "#a8200e" }}>
+                      {t("Delete")}
+                    </button>
+                  )}
+                </div>
               </div>
             </section>
           </>
@@ -2570,14 +3098,17 @@ export default class Canvas extends Component<StudioProps, any> {
               style={{
                 position: "absolute",
                 left: "50%",
-                top: "84px",
+                top: "126px",
                 transform: "translateX(-50%)",
                 background: "#1b2440",
                 color: "#fff",
                 borderRadius: "8px",
                 padding: "12px 20px",
                 fontWeight: "600",
-                whiteSpace: "nowrap",
+                width: "max-content",
+                maxWidth: "min(640px, calc(100% - 24px))",
+                boxSizing: "border-box",
+                pointerEvents: "none",
               }}
             >
               {v.note}

@@ -195,7 +195,23 @@ test("moving and resizing a layer", async () => {
   const tf = await load("src/studio/transform.ts");
   const box = { cx: 50, cy: 40, w: 100, h: 80 },
     p = { x: 50, y: 40, sx: 1, sy: 1, r: 0 };
-  assert.ok(tf.still(p, box));
+  assert.ok(tf.same(p, { ...p }) && !tf.same(p, { ...p, r: 1 }));
+  assert.ok(tf.inside(p, box, [99, 79]) && !tf.inside(p, box, [101, 40]));
+  assert.ok(tf.inside({ ...p, r: Math.PI / 2 }, box, [50, 89]) && !tf.inside({ ...p, r: Math.PI / 2 }, box, [99, 40]), "a turned frame");
+  assert.deepEqual(
+    tf.around(box, [
+      [-20, 10],
+      [40, 100],
+    ]),
+    { cx: 40, cy: 50, w: 120, h: 100 },
+  );
+  assert.deepEqual(
+    tf.around(null, [
+      [0, 0],
+      [10, 20],
+    ]),
+    { cx: 5, cy: 10, w: 10, h: 20 },
+  );
   assert.deepEqual(tf.matrix(p, box), [1, 0, -0, 1, 0, 0]);
   assert.deepEqual(tf.corners(p, box), [
     [0, 0],

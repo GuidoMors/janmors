@@ -104,7 +104,7 @@ export default class Canvas extends Component<StudioProps, any> {
       panel: "",
       brush: 2,
       size: 48,
-      opacity: 90,
+      opacity: 100,
       erase: false,
       /** the eraser has its own stroke, size and strength */
       eraseBrush: 0,

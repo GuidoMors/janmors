@@ -86,6 +86,37 @@ export default function Photos() {
     setMany(null);
   };
 
+  // a double tap closes a folder (what is inside it is hidden) or opens it again; this device remembers which are closed
+  const [closed, setClosed] = useState(readClosed),
+    lastTap = useRef({ id: "", at: 0 }),
+    hasInside = (id: string) => folders.some((f) => f.id.startsWith(id + "/")),
+    foldTo = (next: Set<string>) => {
+      setClosed(next);
+      keepClosed(next);
+    },
+    fold = (id: string, close = !closed.has(id)) => {
+      if (!hasInside(id) || close === closed.has(id)) return;
+      const next = new Set(closed);
+      if (close) next.add(id);
+      else next.delete(id);
+      foldTo(next);
+      // the chosen folder is never out of sight
+      if (close && dir.startsWith(id + "/")) open(id);
+    },
+    tapFolder = (id: string) => {
+      const now = performance.now(),
+        twice = lastTap.current.id === id && now - lastTap.current.at < 400;
+      lastTap.current = { id: twice ? "" : id, at: now };
+      if (twice) fold(id);
+      else open(id);
+    },
+    shown = folders.filter((f) => ![...closed].some((id) => f.id.startsWith(id + "/")));
+  // a folder that was just made, moved or renamed is chosen: the folders around it open
+  useEffect(() => {
+    const next = new Set([...closed].filter((id) => !dir.startsWith(id + "/")));
+    if (next.size !== closed.size) foldTo(next);
+  }, [dir]);
+
   /** where a folder may go: into any other folder, but not to the top, into itself, or where it already is */
   const canTake = (to: string, id: string) => !!id && to !== "*" && to !== id && !to.startsWith(id + "/") && id.slice(0, id.lastIndexOf("/")) !== to;
   const top = (id: string) => id.lastIndexOf("/") === 0;
@@ -257,11 +288,17 @@ export default function Photos() {
                 {t("Busy in Dropbox…")}
               </small>
             )}
-            {[{ id: "*", path: "/" + t("All photos") }, ...folders].map((f) => (
+            {[{ id: "*", path: "/" + t("All photos") }, ...shown].map((f) => (
               <button
                 key={f.id}
                 aria-pressed={f.id === dir}
-                onClick={() => open(f.id)}
+                aria-expanded={hasInside(f.id) ? !closed.has(f.id) : undefined}
+                title={hasInside(f.id) ? t(closed.has(f.id) ? "Double tap to open" : "Double tap to close") : undefined}
+                onClick={() => tapFolder(f.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft") fold(f.id, true);
+                  if (e.key === "ArrowRight") fold(f.id, false);
+                }}
                 className={over === f.id ? "drop" : ""}
                 // folders inside a top folder can be dragged onto another folder
                 draggable={f.id !== "*" && !top(f.id)}
@@ -294,6 +331,7 @@ export default function Photos() {
                 }}
                 style={{ paddingLeft: 12 + 14 * (f.path.split("/").length - 2) }}
               >
+                {hasInside(f.id) && <i aria-hidden="true" className="folders-fold" />}
                 <svg aria-hidden="true" width="22" height="18" viewBox="0 0 22 18">
                   <path d="M1 3a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill={f.id === dir ? "#ffd200" : "#7a9fb0"} />
                 </svg>
@@ -580,6 +618,22 @@ export default function Photos() {
       </div>
     </>
   );
+}
+
+const CLOSED = "folders-closed";
+function readClosed(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(CLOSED) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+function keepClosed(ids: Set<string>) {
+  try {
+    localStorage.setItem(CLOSED, JSON.stringify([...ids]));
+  } catch {
+    /* private browsing: then it is only for now */
+  }
 }
 
 /** A choice of folder and a button that moves the photos there */

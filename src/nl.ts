@@ -86,6 +86,8 @@ export const nl: Record<string, string> = {
   Folder: "Map",
   Folders: "Mappen",
   "All photos": "Alle foto's",
+  "Double tap to open": "Dubbeltik om te openen",
+  "Double tap to close": "Dubbeltik om te sluiten",
   Search: "Zoeken",
   "No photos found.": "Geen foto's gevonden.",
   "Show more": "Toon meer",

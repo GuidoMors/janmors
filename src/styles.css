@@ -725,6 +725,21 @@ input[type="file"] {
 .folders > button svg {
   flex-shrink: 0;
 }
+/* a small arrow left of a folder with folders inside: down is open, right is closed. It takes no room of its own */
+.folders-fold {
+  flex: none;
+  width: 7px;
+  height: 9px;
+  margin: 0 -8px 0 -9px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.folders > button[aria-expanded="true"] .folders-fold {
+  transform: rotate(90deg);
+}
+.folders > button {
+  touch-action: manipulation;
+}
 .folders > button.drop {
   box-shadow: inset 0 0 0 3px var(--yellow);
   background: #fff3b8;

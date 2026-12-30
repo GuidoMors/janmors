@@ -90,6 +90,8 @@ export default function Photos() {
   const [closed, setClosed] = useState(readClosed),
     lastTap = useRef({ id: "", at: 0 }),
     hasInside = (id: string) => folders.some((f) => f.id.startsWith(id + "/")),
+    /** what is directly in a folder: photos and folders */
+    inside = (id: string) => photos.filter((p) => p.folder === id).length + folders.filter((f) => f.id.slice(0, f.id.lastIndexOf("/")) === id).length,
     foldTo = (next: Set<string>) => {
       setClosed(next);
       keepClosed(next);
@@ -359,7 +361,7 @@ export default function Photos() {
                     </svg>
                   </span>
                 ) : (
-                  <span>{f.id === "*" ? photos.length : photos.filter((p) => p.folder === f.id).length}</span>
+                  <span>{f.id === "*" ? photos.length : inside(f.id)}</span>
                 )}
               </button>
             ))}

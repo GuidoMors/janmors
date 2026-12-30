@@ -297,7 +297,13 @@ export default function Loodsloper() {
               <path d="M3.5 12.5L13 4l9.5 8.5M6 10.5V22h14V10.5M11 22v-6.500h4V22" />
             </svg>
           </button>
-          <button onClick={() => void turn()} aria-label={t("Turn around")} title={t("Turn around")}>
+          {/* a view without doorways or galleries is a dead end: there the way out blinks */}
+          <button
+            className={!move && !zones.length && !openings.length ? "walk-out" : undefined}
+            onClick={() => void turn()}
+            aria-label={t("Turn around")}
+            title={t("Turn around")}
+          >
             <svg
               aria-hidden="true"
               width="26"

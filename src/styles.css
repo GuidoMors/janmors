@@ -190,6 +190,19 @@ a {
   display: grid;
   place-items: center;
 }
+.walk-buttons .walk-out {
+  position: relative;
+}
+.walk-buttons .walk-out::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 5px solid var(--yellow);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: walk-blink 4s 1.2s infinite;
+}
 @media (max-width: 760px) {
   .walk-hint {
     bottom: calc(92px + env(safe-area-inset-bottom));

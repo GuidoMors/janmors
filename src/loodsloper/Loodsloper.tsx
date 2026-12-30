@@ -52,6 +52,9 @@ export default function Loodsloper() {
   const [site, setSite] = useState<{ painted: Record<string, string>; openings: Opening[] }>({ painted: {}, openings: [] });
   const [now, setNow] = useState(START),
     [move, setMove] = useState<{ to: string; from?: number[]; back?: boolean } | null>(null);
+  // Every photo keeps a frame of its own, and the frame that moved away is thrown out. Used again, Chrome could keep it
+  // "moved away" for the mouse (after a gallery was closed), and then no doorway or gallery could be clicked.
+  const [step, setStep] = useState(0);
   const [hover, setHover] = useState(-1),
     [idle, setIdle] = useState(false),
     [loading, setLoading] = useState(false),
@@ -186,6 +189,7 @@ export default function Loodsloper() {
     }
     list[0].onfinish = () => {
       setNow(move.to);
+      setStep((n) => n + 1);
       setMove(null);
       busy.current = false;
     };
@@ -226,11 +230,11 @@ export default function Loodsloper() {
       >
         <h1 className="hidden">Loodsloper, Jan Mors</h1>
         {move && (
-          <div className="walk-frame" ref={B}>
+          <div key={step + 1} className="walk-frame" ref={B}>
             <img className="walk-photo" alt="" draggable={false} src={src(move.to)} style={boxOf(move.to)} />
           </div>
         )}
-        <div className="walk-frame" ref={A}>
+        <div key={step} className="walk-frame" ref={A}>
           <img className="walk-photo" alt="" draggable={false} src={src(now)} style={box} />
           {!move && (
             <div className="walk-photo" style={box}>

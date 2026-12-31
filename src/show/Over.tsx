@@ -53,6 +53,9 @@ export default class Over extends LookBase {
   }
   build() {
     this.bar = this.W < 560 ? 222 : this.W < 760 ? 188 : 122;
+    // the texts get a line of their own in the bar; it stays as high for every work, so the painting does not jump
+    this.texts = this.items.some((w) => w.text);
+    if (this.texts) this.bar += 80;
     this.L = this.items.map((w) => [w.k, w.t, w.spots.map((s) => ({ s, at: [s.b[0] + s.b[2] / 2, s.b[1] + s.b[3] / 2] }))]);
   }
   list() {
@@ -302,8 +305,9 @@ export default class Over extends LookBase {
       up: this.up,
       next: this.next,
       title: w[1],
+      story: this.story(this.items[i].text, 68, { flex: "1 0 100%", order: 4 }),
       bar: this.bar + "px",
-      wrap: narrow ? "wrap" : "nowrap",
+      wrap: narrow || this.texts ? "wrap" : "nowrap",
       headBox: narrow ? { flex: "1 1 40%", minWidth: 0 } : { width: "300px", flexShrink: 0 },
       dabBox: {
         display: "flex",
@@ -412,6 +416,7 @@ export default class Over extends LookBase {
           >
             {t("Paint the next one")}
           </button>
+          {v.story}
         </div>
       </div>
     );

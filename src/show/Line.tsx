@@ -91,6 +91,7 @@ export default class Line extends LookBase {
   }
   componentDidMount() {
     this.wheel = (e) => {
+      if (this.reading(e)) return;
       e.preventDefault();
       if (!this.state.open) this.push((e.deltaY + e.deltaX) * 0.12);
     };
@@ -214,11 +215,12 @@ export default class Line extends LookBase {
       });
     let big: any = false;
     if (open) {
-      const b = this.frameBox(open.ar),
+      const b = this.frameBox(open.ar, open.text),
         H = open.spots;
       big = {
         cls: "i-" + open.k,
         title: open.t,
+        story: this.story(open.text, b.room, { marginTop: "12px" }),
         hot: H.length > 0,
         hots: H.map((s, j) => ({
           enter: (e) => this.outside(s, e),
@@ -427,6 +429,7 @@ export default class Line extends LookBase {
               </div>
               <div style={v.big.capStyle}>
                 <div style={{ font: "400 44px/1.05 'Caveat Brush', cursive" }}>{v.big.title}</div>
+                {v.big.story}
                 {v.big.hot && (
                   <>
                     <p style={{ margin: "12px 0 0" }}>{t("Tap the circled part to see what is behind it.")}</p>

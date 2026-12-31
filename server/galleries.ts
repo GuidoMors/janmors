@@ -1,7 +1,7 @@
 import { newId } from "./auth";
 import { Problem, type Env } from "./env";
 import { current } from "./photos";
-import { BACKGROUNDS, buildShow, LOOKS, ownBg, photosOf, photoSrc, type Box, type Gallery, type GalleryWork } from "../shared/show";
+import { BACKGROUNDS, buildShow, LOOKS, ownBg, photosOf, photoSrc, TEXT_MAX, type Box, type Gallery, type GalleryWork } from "../shared/show";
 import { makeKey, sign } from "../shared/sign";
 
 /** Signs photos for pictures that visitors may see */
@@ -76,6 +76,9 @@ export async function save(env: Env, id: string, b: Record<string, any>) {
       title: String(w.title ?? "")
         .trim()
         .slice(0, 160),
+      text: String(w.text ?? "")
+        .trim()
+        .slice(0, TEXT_MAX),
       spots: w.spots.map((s: any) => ({ b: box(s?.b), to: String(s?.to ?? "").slice(0, 40) })),
       ...(w.gone || !w.rev ? { gone: true } : {}),
     };

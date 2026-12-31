@@ -1,6 +1,6 @@
 // Making galleries: the look, the background, the works and the galleries hidden inside them.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { BACKGROUNDS, bgOf, buildShow, ownBg, photoSrc, type Gallery, type GalleryWork, type Photo } from "../../shared/show";
+import { BACKGROUNDS, bgOf, buildShow, ownBg, photoSrc, TEXT_MAX, type Gallery, type GalleryWork, type Photo } from "../../shared/show";
 import { folderOf } from "../../shared/folder";
 import { api } from "../api";
 import { guard, usePlace } from "../router";
@@ -357,6 +357,11 @@ export default function Galleries() {
                         placeholder={p?.title}
                         maxLength={160}
                         value={w.title}
+                        onFocus={() => {
+                          if (i === sel) return;
+                          setSel(i);
+                          setHiding(false);
+                        }}
                         onChange={(e) => setWork(i, { title: e.target.value })}
                       />
                       <div className="works-move">
@@ -389,6 +394,20 @@ export default function Galleries() {
               </div>
               {pick === "works" && <PhotoPicker chosen={new Set(g.works.map((w) => w.photo))} label={(n) => t("Add {name}", { name: n })} onPick={add} />}
             </section>
+            {work && photo && (
+              <section aria-label={t("Text")} className="gal-row">
+                <h2>{t("Text with “{name}”", { name: work.title || photo.title })}</h2>
+                <textarea
+                  className="gal-text"
+                  aria-label={t("Text with “{name}”", { name: work.title || photo.title })}
+                  placeholder={t("Visitors read this text with the title.")}
+                  maxLength={TEXT_MAX}
+                  rows={5}
+                  value={work.text ?? ""}
+                  onChange={(e) => setWork(sel, { text: e.target.value })}
+                />
+              </section>
+            )}
             {work && photo && (
               <section aria-label={t("Hidden galleries")} className="gal-row gal-last">
                 <h2>{t("Hidden galleries in “{name}”", { name: work.title || photo.title })}</h2>

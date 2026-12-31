@@ -318,6 +318,7 @@ test("galleries", async () => {
     works: [
       work(sea, 1.5, {
         title: "My sea",
+        text: " First line\n\nSecond line ",
         spots: [
           { b: [0.1, 0.1, 0.3, 0.3], to: "gallery-deep" },
           { b: [0, 0, 1, 1], to: "gone" },
@@ -333,6 +334,7 @@ test("galleries", async () => {
   const show = (await guest.get("/api/show/gallery-main")).data;
   assert.equal(show.works.length, 1);
   assert.equal(show.works[0].t, "My sea");
+  assert.equal(show.works[0].text, "First line\n\nSecond line");
   assert.equal(show.works[0].ar, 1.5);
   assert.equal(show.bg, "own");
   assert.match(show.bgSrc, /\?k=\w{20}$/);

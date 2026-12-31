@@ -83,12 +83,14 @@ export default class Dive extends LookBase {
       n = I.length;
     this.N = I.map((w, i) => {
       const A = this.W / this.H,
-        dive = DIVES[i % DIVES.length],
+        // on a narrow screen a text makes the panel at the bottom higher; the bubbles stay above it
+        low = w.text && this.W < 900 ? 0.5 : 0.62,
+        dive = DIVES[i % DIVES.length].map((d) => [d[0], Math.min(d[1], low), d[2]]),
         hid = w.spots.map((s) => {
           const v = Math.min(1, w.ar / A),
             h = Math.min(1, A / w.ar),
             c = (q, m) => Math.max(0.02, Math.min(m, q - 0.09));
-          return [c((s.b[0] + s.b[2] / 2 - (1 - h) / 2) / h, 0.8), c((s.b[1] + s.b[3] / 2 - (1 - v) / 2) / v, 0.62), 0.18, s.cover.k, i, s];
+          return [c((s.b[0] + s.b[2] / 2 - (1 - h) / 2) / h, 0.8), c((s.b[1] + s.b[3] / 2 - (1 - v) / 2) / v, low), 0.18, s.cover.k, i, s];
         });
       const free = dive.filter((d) => hid.every((q) => Math.hypot(q[0] - d[0], q[1] - d[1]) > 0.2)),
         a = (i + 1) % n,
@@ -153,6 +155,7 @@ export default class Dive extends LookBase {
   }
   componentDidMount() {
     this.wheel = (e) => {
+      if (this.reading(e)) return;
       e.preventDefault();
       cancelAnimationFrame(this.raf);
       const d = Math.max(-0.09, Math.min(0.09, e.deltaY * -0.0009));
@@ -223,6 +226,12 @@ export default class Dive extends LookBase {
       aCls: "i-" + n[1],
       bCls: "i-" + S[this.si][3],
       title: n[0],
+      // beside the title, or on a line of its own that does not make the panel wider
+      story: this.story(
+        this.items[this.top().k].text,
+        this.W < 900 ? 68 : 90,
+        this.W < 900 ? { width: 0, minWidth: "100%" } : { flex: "1 1 300px", maxWidth: "440px" },
+      ),
       outBg: path.length > 1 || going ? "#ffd200" : "#8d9699",
       hint:
         path.length === 2
@@ -342,6 +351,7 @@ export default class Dive extends LookBase {
             <h1 style={{ margin: "0", font: "400 40px/1 'Caveat Brush', cursive" }}>{v.title}</h1>
             <p style={{ margin: "5px 0 0" }}>{v.hint}</p>
           </div>
+          {v.story}
           <div style={{ display: "flex", alignItems: "center" }}>
             {v.trail.map((t, i) => (
               <Fragment key={i}>

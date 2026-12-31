@@ -80,6 +80,7 @@ export default class Stack extends LookBase {
   }
   componentDidMount() {
     this.wheel = (e) => {
+      if (this.reading(e)) return;
       e.preventDefault();
       if (this.wt && performance.now() - this.wt < 260) return;
       this.wt = performance.now();
@@ -150,7 +151,7 @@ export default class Stack extends LookBase {
       back = this.taped(w),
       wide = this.W >= 900,
       room = wide ? Math.min(540, this.W - 680) : this.W * 0.76,
-      tall = Math.min(544, this.H - (wide ? 190 : 330)) / 544;
+      tall = Math.min(544, this.H - (wide ? 190 : W.some((c) => c.text) ? 400 : 330)) / 544;
     const cards = W.map((c, i) => {
       const a = c.ar;
       const h = Math.min((520 + Math.sin(i * 4) * 24) * tall, room / a),
@@ -230,6 +231,7 @@ export default class Stack extends LookBase {
       turn: this.turn,
       cards,
       title: w.t,
+      story: this.story(w.text, wide ? this.H - 400 : 88, { marginTop: "12px" }),
       headW: wide ? "290px" : "calc(100% - 24px - var(--corner))",
       lifted: s.lift,
       canTurn: s.lift && back.length > 0,
@@ -366,6 +368,7 @@ export default class Stack extends LookBase {
         <div style={{ position: "absolute", left: "24px", top: "20px", width: v.headW, zIndex: "5", pointerEvents: "none" }}>
           <div style={v.headStyle}>
             <h1 style={{ margin: "0", font: "400 clamp(32px, 5vw, 50px)/.95 'Caveat Brush', cursive" }}>{v.title}</h1>
+            {v.story}
             <p style={{ margin: "12px 0 0" }}>{v.hint}</p>
           </div>
         </div>

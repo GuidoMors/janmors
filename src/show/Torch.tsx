@@ -161,7 +161,7 @@ export default class Torch extends LookBase {
       const o = W[s.open],
         a = o.ar,
         u = this.under(o, s.open);
-      const b = this.frameBox(a);
+      const b = this.frameBox(a, o.text);
       big = {
         cls: "i-" + o.k,
         face: { position: "absolute", inset: 0, ...this.crop(o.c) },
@@ -178,6 +178,7 @@ export default class Torch extends LookBase {
           backgroundPosition: "center",
         },
         title: o.t,
+        story: this.story(o.text, b.room, { marginTop: "12px" }),
         hint: u ? this.t("Something is painted underneath. Find it with the torch, then tap to go through.") : this.t("Nothing is hidden under this one."),
         enter: (e) => {
           if (!u) return;
@@ -288,6 +289,7 @@ export default class Torch extends LookBase {
               </div>
               <div style={v.big.capStyle}>
                 <div style={{ font: "400 46px/1 'Caveat Brush', cursive" }}>{v.big.title}</div>
+                {v.big.story}
                 <p style={{ margin: "12px 0 0" }}>{v.big.hint}</p>
                 <button
                   onClick={v.close}

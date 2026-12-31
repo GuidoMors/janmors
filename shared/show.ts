@@ -20,6 +20,8 @@ export interface GalleryWork {
   ar: number;
   name: string;
   title: string;
+  /** shown with the title */
+  text?: string;
   spots: { b: Box; to: string }[];
   /** the photo is no longer in Dropbox */
   gone?: boolean;
@@ -46,6 +48,7 @@ export interface Spot {
 }
 export interface Work extends Picture {
   t: string;
+  text: string;
   spots: Spot[];
 }
 export interface Show {
@@ -57,6 +60,7 @@ export interface Show {
   works: Work[];
 }
 
+export const TEXT_MAX = 2000; // characters in the text of a work
 export const LOOKS = ["plain", "line", "over", "stack", "dive", "shards", "torch"];
 export const BACKGROUNDS = ["drawn", "garden", "evening", "wall", "lamps", "studio", "attic", "piano"];
 
@@ -91,7 +95,7 @@ export function buildShow(g: Gallery, galleries: Map<string, Pick<Gallery, "name
         const cover = behind?.works.find(usable);
         return behind && cover ? [{ b: s.b, to: s.to, t: behind.name, cover: picture(cover) }] : [];
       });
-      return { ...picture(w), t: w.title || w.name, spots };
+      return { ...picture(w), t: w.title || w.name, text: w.text ?? "", spots };
     }),
   };
 }

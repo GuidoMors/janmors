@@ -51,7 +51,7 @@ export default class Plain extends LookBase {
     // room for the picture: below the title, above the caption and the row
     const side = narrow ? 16 : 90,
       top = 96,
-      bottom = 210,
+      bottom = w.text ? 300 : 210,
       roomW = W - side * 2,
       roomH = Math.max(120, H - top - bottom),
       ph = Math.min(roomH, roomW / w.ar),
@@ -160,6 +160,7 @@ export default class Plain extends LookBase {
           <span style={{ marginLeft: "12px", opacity: 0.6 }}>
             {this.state.at + 1} / {n}
           </span>
+          {this.story(w.text, 104, { maxWidth: "640px", margin: "4px auto 0" })}
         </div>
         <div
           ref={this.strip}

@@ -122,11 +122,11 @@ export default class Shards extends LookBase {
       sw = m.naturalWidth,
       sh = m.naturalHeight,
       wide = this.W >= 900,
-      s = Math.min((wide ? this.W - 470 : this.W - 48) / sw, (this.H - (wide ? 88 : 300)) / sh),
+      s = Math.min((wide ? this.W - 470 : this.W - 48) / sw, (this.H - (wide ? 88 : w.text ? 390 : 300)) / sh),
       W = sw * s,
       H = sh * s,
       X = this.W / 2 + (wide ? 40 : 0) - W / 2,
-      Y = this.H / 2 + (wide ? 0 : 40) - H / 2;
+      Y = this.H / 2 + (wide ? 0 : w.text ? 85 : 40) - H / 2;
     const src: any = [m, 0, 0, sw, sh];
     const bits = this.P.map((p) => {
       // each piece is a hair larger than its hole, so neighbours overlap and no line shows
@@ -417,6 +417,7 @@ export default class Shards extends LookBase {
       next: this.next,
       headW: this.W >= 900 ? "205px" : "calc(100% - 24px - var(--corner))",
       title: w.t,
+      story: this.story(w.text, this.W >= 900 ? this.H - 400 : 88, { marginTop: "12px" }),
       hint: this.t(
         n > 1
           ? "Tap anywhere to flip the pieces. The loose ones hide a gallery."
@@ -472,6 +473,7 @@ export default class Shards extends LookBase {
         />
         <div style={{ position: "absolute", left: "24px", top: "22px", width: v.headW, pointerEvents: "none" }}>
           <h1 style={{ margin: "0", font: "400 clamp(34px, 5vw, 54px)/.95 'Caveat Brush', cursive" }}>{v.title}</h1>
+          {v.story}
           <p style={{ margin: "12px 0 0" }}>{v.hint}</p>
         </div>
         <div style={{ position: "absolute", left: "24px", bottom: "22px", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "10px" }}>

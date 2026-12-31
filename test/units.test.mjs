@@ -47,6 +47,7 @@ test("a gallery becomes what a look draws", async () => {
     works: [
       work("a", {
         title: "Own title",
+        text: "Own text",
         spots: [
           { b: [0, 0, 0.5, 0.5], to: "behind" },
           { b: [0, 0, 1, 1], to: "nowhere" },
@@ -69,6 +70,11 @@ test("a gallery becomes what a look draws", async () => {
       ["b", "file b", 1.5],
     ],
     "gone, without a version, or unsigned: left out; no title: the file name",
+  );
+  assert.deepEqual(
+    s.works.map((w) => w.text),
+    ["Own text", ""],
+    "galleries saved before there were texts have none",
   );
   assert.equal(s.works[0].src, "/img/a/ra/l.jpg?k=ka");
   assert.deepEqual(

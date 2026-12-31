@@ -231,6 +231,8 @@ export const nl: Record<string, string> = {
   "Select {name}": "Kies {name}",
   "This photo is gone": "Deze foto is weg",
   Title: "Titel",
+  "Text with “{name}”": "Tekst bij “{name}”",
+  "Visitors read this text with the title.": "Bezoekers lezen deze tekst bij de titel.",
   "Move earlier": "Naar voren",
   "Move later": "Naar achteren",
   "Take out of the gallery": "Uit de galerij halen",

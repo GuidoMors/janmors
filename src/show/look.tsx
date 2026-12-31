@@ -111,12 +111,56 @@ export abstract class LookBase extends Component<LookProps, any> {
       ? { backgroundSize: `${100 / c[2]}% ${100 / c[3]}%`, backgroundPosition: `${(c[0] / (1 - c[2])) * 100}% ${(c[1] / (1 - c[3])) * 100}%` }
       : { backgroundSize: "100% 100%", backgroundPosition: "0 0" };
   }
-  /** where a single enlarged work goes, with its caption beside it, or below it on a narrow screen */
-  frameBox(ar: number) {
+  /** fades the last line of a text while there is more to read below it */
+  more = (el: HTMLElement | null) => {
+    if (!el) return;
+    const mask = el.scrollHeight - el.clientHeight - el.scrollTop > 4 ? "linear-gradient(#000 calc(100% - 28px), transparent)" : "none";
+    el.style.setProperty("-webkit-mask-image", mask);
+    el.style.setProperty("mask-image", mask);
+  };
+  /** The text of a work, if it has one. It scrolls when it is longer than `room`, without moving the look behind it. */
+  story(text: string | undefined, room: number, style?: CSSProperties) {
+    if (!text) return null;
+    const stay = (e: React.SyntheticEvent) => e.stopPropagation();
+    return (
+      <div
+        key={text}
+        data-story="1"
+        ref={this.more}
+        onScroll={(e) => this.more(e.currentTarget)}
+        onPointerDown={stay}
+        style={{
+          maxHeight: room + "px",
+          overflowY: "auto",
+          overscrollBehavior: "contain",
+          touchAction: "pan-y",
+          pointerEvents: "auto",
+          userSelect: "text",
+          WebkitUserSelect: "text",
+          cursor: "auto",
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          scrollbarWidth: "thin",
+          ...style,
+        }}
+      >
+        {text}
+      </div>
+    );
+  }
+  /** the looks listen to the wheel themselves; over a text it scrolls that text */
+  reading(e: Event) {
+    return !!(e.target as Element).closest?.("[data-story]");
+  }
+  /**
+   * where a single enlarged work goes, with its caption beside it, or below it on a narrow screen;
+   * `room` is how high the text of the work can be
+   */
+  frameBox(ar: number, text?: string) {
     const { W, H } = this,
       wide = W >= 900;
     const maxW = wide ? Math.min(850, W - 420) : W - 48,
-      maxH = wide ? H - 110 : H - 310,
+      maxH = wide ? H - 110 : H - (text ? 420 : 310),
       h = Math.min(maxH, maxW / ar),
       w = h * ar;
     const left = wide ? Math.max(50, (W - w - 300) / 2) : (W - w) / 2,
@@ -124,7 +168,7 @@ export abstract class LookBase extends Component<LookProps, any> {
     const cap: CSSProperties = wide
       ? { position: "absolute", left: left + w + 44, width: 256, bottom: 90, color: "#fff" }
       : { position: "absolute", left: 24, right: 24, top: top + h + 24, color: "#fff" };
-    return { left, top, w, h, cap };
+    return { left, top, w, h, cap, room: wide ? H - 440 : H - (top + h + 24) - 200 };
   }
   scene() {
     const { bg, bgSrc } = this.props,
